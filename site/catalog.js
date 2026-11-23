@@ -1,6 +1,6 @@
 import { curriculum, occasionSubject } from './curriculum.js';
 
-const maxCatalogBytes = 4_000_000;
+const maxCatalogBytes = 8_000_000;
 export const lessonStageNames = ['도입', '개념 설명', '활동', '정리'];
 export const videoTypeNames = ['설명형', '실험·시범', '애니메이션', '현장·사례', '동요·율동', '문제 풀이'];
 
