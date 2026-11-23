@@ -18,6 +18,7 @@ const lessonStage = $('#lesson-stage');
 const videoType = $('#video-type');
 const order = $('#order');
 const activeFilters = $('#active-filters');
+const quickFilters = $('#quick-filters');
 const recommendations = $('#unit-recommendations');
 const advancedFilters = $('#advanced-filters');
 const toggleAdvanced = $('#toggle-advanced');
@@ -31,6 +32,8 @@ const detailBody = $('#detail-body');
 const toast = $('#toast');
 const pageSize = 12;
 const storageKey = 'everything-class-personal-v1';
+const catalogSource = $('meta[name="lesson-catalog-source"]')?.content;
+const savedPublicCache = 'everything-class-public-v1';
 const reportForm = 'https://docs.google.com/forms/d/e/1FAIpQLSdeZclUf1FV89rzR_OWGSq9zlNqvpNO8ICBQNZ5TrgkiyeB7A/viewform';
 const unavailableVideos = new Set();
 const opsMatch = /^#ops=(\d{1,7}),(\d{1,7})$/.exec(location.hash);
@@ -46,6 +49,7 @@ const searchFacets = new RegExp('(^|[\\s,])(?:([1-6])\\s*학년|([12])\\s*학기
 let videos = [];
 let videosById = new Map();
 let loadState = 'loading';
+let catalogLoading = false;
 let catalogState = {};
 let textbookReference;
 let textbookRequest;
@@ -58,7 +62,7 @@ const personal = readPersonal();
 let sharedCollection = readSharedCollection(new URLSearchParams(location.search));
 let view = sharedCollection ? 'shelf' : 'browse';
 let shelf = sharedCollection ? 'collections' : 'favorites';
-let selectedCollectionId = personal.collections[0]?.id;
+let selectedCollectionId = personal.quickCollectionId || personal.collections[0]?.id;
 let pickingVideo;
 let player;
 let playerApi;
@@ -336,10 +340,15 @@ function displayMonths(video) {
 function readPersonal() {
   try {
     const data = JSON.parse(localStorage.getItem(storageKey));
+    const collections = readCollections(data?.collections);
+    const recentUnits = Array.isArray(data?.recentUnits) ? data.recentUnits
+      .filter((entry) => grades.includes(entry?.grade) && subjectOptions.includes(entry.subject)
+        && typeof entry.unit === 'string' && entry.unit && entry.unit.length <= 200)
+      .map(({ grade, subject, unit }) => ({ grade, subject, unit })).slice(0, 3) : [];
     return { favorites: cleanVideoIds(data?.favorites), recent: cleanVideoIds(data?.recent).slice(0, 24),
-      collections: readCollections(data?.collections) };
+      collections, recentUnits, quickCollectionId: collections.find(({ id }) => id === data?.quickCollectionId)?.id };
   } catch {
-    return { favorites: [], recent: [], collections: [] };
+    return { favorites: [], recent: [], collections: [], recentUnits: [] };
   }
 }
 
@@ -475,6 +484,65 @@ function syncCollectionPicker() {
   const existing = Boolean($('#collection-destination').value);
   $('#collection-name-field').hidden = existing;
   $('#new-collection-name').required = !existing;
+}
+
+function quickCollection() {
+  return personal.collections.find(({ id }) => id === personal.quickCollectionId);
+}
+
+function bundleActions(video) {
+  const actions = element('div', '', 'bundle-actions');
+  actions.dataset.bundleVideo = video.id;
+  const add = button('꾸러미에 넣기', () => {
+    const current = quickCollection();
+    if (!current || current.videos.length >= collectionVideoLimit && !current.videos.includes(video.id)) {
+      openCollectionPicker(video);
+      return;
+    }
+    if (!current.videos.includes(video.id)) addToBundle(current, video, add);
+  }, 'quiet add-to-bundle');
+  const other = button('다른 꾸러미', () => openCollectionPicker(video));
+  other.setAttribute('aria-label', video.title + ' 다른 꾸러미 선택');
+  actions.append(add, other);
+  updateBundleActions(actions, video);
+  return actions;
+}
+
+function updateBundleActions(actions, video) {
+  const current = quickCollection();
+  const [add, other] = actions.children;
+  const saved = current?.videos.includes(video.id);
+  const full = current?.videos.length >= collectionVideoLimit;
+  const label = !current ? '꾸러미에 넣기' : saved ? '담음 · ' + current.name
+    : full ? '꾸러미 선택' : current.name + '에 담기';
+  add.textContent = label;
+  add.setAttribute('aria-label', video.title + ' · ' + label);
+  add.setAttribute('aria-disabled', String(Boolean(saved)));
+  other.hidden = !current || full && !saved;
+}
+
+function addToBundle(current, video, trigger) {
+  current.videos.push(video.id);
+  personal.quickCollectionId = selectedCollectionId = current.id;
+  const refresh = () => {
+    storePersonal();
+    for (const actions of document.querySelectorAll('[data-bundle-video]')) {
+      const item = videosById.get(actions.dataset.bundleVideo);
+      if (item) updateBundleActions(actions, item);
+    }
+    if (collectionView() && !sharedCollection) {
+      if (detail.open) shelfNeedsRender = true;
+      else renderList();
+    }
+  };
+  refresh();
+  showToast('‘' + current.name + '’에 담았습니다.', {
+    label: '실행 취소', trigger, action: () => {
+      current.videos = current.videos.filter((id) => id !== video.id);
+      refresh();
+      showToast('영상 담기를 취소했습니다.');
+    },
+  });
 }
 
 function collectionNameForm(label, initial, submit) {
@@ -620,9 +688,7 @@ function createCard(video, state) {
   context.textContent = [...(units.length ? units : [topic]), displayMonths(video)].filter(Boolean).join(' / ');
   context.hidden = !context.textContent;
   card.querySelector('.card-channel').textContent = video.channel;
-  const add = card.querySelector('.add-to-bundle');
-  add.setAttribute('aria-label', video.title + ' 꾸러미에 넣기');
-  add.addEventListener('click', () => openCollectionPicker(video));
+  card.querySelector('.card-buttons').prepend(bundleActions(video));
   bindSaveButton(card.querySelector('.save-video'), video);
   return card;
 }
@@ -655,6 +721,71 @@ function renderActiveFilters(state) {
   if (chips.length > 1) chips.push(button('모두 지우기', clearFilters, 'clear-filters'));
   activeFilters.hidden = !chips.length;
   activeFilters.replaceChildren(...chips);
+}
+
+function renderQuickFilters(state, matching, browsing) {
+  quickFilters.replaceChildren();
+  quickFilters.hidden = true;
+  if (!browsing || loadState !== 'ready' || !state.unit) return;
+  const options = [];
+  const short = state.length === 'short';
+  const shortCount = (state.length ? matchingVideos({ ...state, length: '' }) : matching)
+    .filter((video) => video.duration <= 180).length;
+  if (shortCount || short) options.push(['length', 'short', lengthLabels.short, shortCount]);
+  const stageScope = state.stage ? matchingVideos({ ...state, stage: '' }) : matching;
+  const stages = new Map();
+  for (const video of stageScope) {
+    for (const stage of video.stages) stages.set(stage, (stages.get(stage) ?? 0) + 1);
+  }
+  for (const stage of lessonStageNames) {
+    const total = stages.get(stage) ?? 0;
+    if (total || state.stage === stage) options.push(['stage', stage, stage, total]);
+  }
+  for (const [field, value, label, total] of options) {
+    const active = state[field] === value;
+    const control = button(label + ' ' + total.toLocaleString('ko') + '편', () => {
+      applyFilters({ ...state, [field]: active ? '' : value });
+      changeFilters();
+      const next = [...quickFilters.children].find((item) => item.dataset.filter === field + value);
+      (next || libraryTitle).focus({ preventScroll: true });
+    }, 'quiet');
+    control.dataset.filter = field + value;
+    control.setAttribute('aria-pressed', String(active));
+    quickFilters.append(control);
+  }
+  quickFilters.hidden = !options.length;
+}
+
+function renderRecentUnits(state, browsing) {
+  const panel = $('#recent-units');
+  panel.hidden = true;
+  if (!browsing || loadState !== 'ready') return;
+  if (state.unit) {
+    const key = ({ grade, subject, unit }) => [grade, subject, unit].join('|');
+    const recent = { grade: state.grade, subject: state.subject, unit: state.unit };
+    if (personal.recentUnits[0] && key(personal.recentUnits[0]) === key(recent)) return;
+    personal.recentUnits = [recent, ...personal.recentUnits.filter((item) => key(item) !== key(recent))].slice(0, 3);
+    storePersonal();
+    return;
+  }
+  const links = personal.recentUnits.filter((entry) => videos.some((video) =>
+    matchingUnits(video, entry).some((item) => unitLabel(item) === entry.unit))).map((entry) => {
+    const label = entry.grade + '학년 ' + entry.subject + ' · ' + entry.unit;
+    const link = element('a', label, 'quiet');
+    const url = pageUrl();
+    url.search = new URLSearchParams(entry);
+    link.href = url;
+    link.addEventListener('click', (event) => {
+      if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      applyFilters(entry);
+      changeFilters();
+      libraryTitle.focus({ preventScroll: true });
+    });
+    return link;
+  });
+  $('#recent-unit-links').replaceChildren(...links);
+  panel.hidden = !links.length;
 }
 
 function renderEmpty(state) {
@@ -706,10 +837,8 @@ function renderUnitRecommendations(matching, state) {
       link.addEventListener('click', (event) => openFromCard(event, video, link, false));
       const play = button('재생', (event) => openFromCard(event, video, play, true), 'primary');
       play.setAttribute('aria-label', video.title + ' 재생');
-      const add = button('꾸러미에 넣기', () => openCollectionPicker(video));
-      add.setAttribute('aria-label', video.title + ' 꾸러미에 넣기');
       const actions = element('div', '', 'recommendation-actions');
-      actions.append(play, add);
+      actions.append(play, bundleActions(video));
       item.append(element('span', stage, 'badge stage-badge'), link,
         element('span', [...video.types, stamp(video.duration)].join(' · '), 'recommendation-meta'),
         element('p', video.tip.split(/\r?\n/, 1)[0], 'recommendation-tip'), actions);
@@ -741,6 +870,8 @@ function renderList() {
     : shelf === 'favorites' ? '즐겨찾기' : '최근 재생';
   moreRow.hidden = true;
   recommendations.hidden = true;
+  quickFilters.hidden = true;
+  renderRecentUnits(state, browsing);
   if (loadState === 'loading') return;
   if (loadState === 'error') {
     count.textContent = '영상 목록을 불러오지 못했습니다.';
@@ -756,6 +887,7 @@ function renderList() {
 
   const matching = browsing ? matchingVideos(state, true)
     : personal[shelf].map((id) => videosById.get(id)).filter(Boolean);
+  renderQuickFilters(state, matching, browsing);
   if (browsing) renderUnitRecommendations(matching, state);
   count.textContent = matching.length.toLocaleString('ko') + '개의 영상';
   if (!matching.length) {
@@ -787,6 +919,7 @@ function syncDetail(autoplay = false, force = false) {
     if (detail.open) {
       stopPlayer();
       detail.close();
+      document.body.append(toast);
       detail.classList.remove('classroom-mode');
       classroom = undefined;
       detailBody.replaceChildren();
@@ -862,6 +995,12 @@ function renderVideoDetail(content, video) {
     };
     controls.append(jump(-1, '이전 영상'), element('span', (position + 1) + ' / ' + series.length),
       jump(1, '다음 영상'));
+    const next = classroom && videosById.get(series[position + 1]);
+    if (next) {
+      const preview = element('p', '', 'classroom-next');
+      preview.append(element('strong', '다음 영상'), document.createTextNode(' ' + next.title + ' · ' + stamp(next.duration)));
+      controls.append(preview);
+    }
     content.append(controls);
   }
 
@@ -911,7 +1050,7 @@ function renderVideoDetail(content, video) {
   save.type = 'button';
   bindSaveButton(save, video);
   actions.append(play, source, button('영상 링크 복사', () => copyLink(videoUrl(video.id), content)), save,
-    button('꾸러미에 넣기', () => openCollectionPicker(video)), report);
+    bundleActions(video), report);
   content.append(stage, message, alternatives, tip, actions);
   return start;
 }
@@ -1038,13 +1177,24 @@ async function playVideo(video, stage, message, alternatives, play) {
   }
 }
 
-function showToast(message) {
+function showToast(message, followup) {
   clearTimeout(toastTimer);
   if (detail.open) detail.append(toast);
   else document.body.append(toast);
-  toast.textContent = message;
+  $('#toast-message').textContent = message;
+  toast.querySelector('button')?.remove();
   toast.hidden = false;
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2300);
+  if (followup) {
+    const action = button(followup.label, () => {
+      const origin = followup.trigger?.isConnected ? followup.trigger : detail.open ? detail.querySelector('.detail-top button') : libraryTitle;
+      origin?.focus({ preventScroll: true });
+      followup.action();
+    });
+    toast.append(action);
+  }
+  toastTimer = setTimeout(() => {
+    if (!toast.contains(document.activeElement)) toast.hidden = true;
+  }, followup ? 9000 : 2300);
 }
 
 async function copyLink(url, container) {
@@ -1065,18 +1215,73 @@ async function copyLink(url, container) {
   }
 }
 
-async function fetchLatestVideos(catalog) {
-  if (!catalog.source) return { records: catalog.videos };
+async function fetchPublishedRecords(source) {
   try {
-    const response = await fetch(publishedCatalogRequestUrl(catalog.source), {
+    const response = await fetch(publishedCatalogRequestUrl(source), {
       cache: 'no-store',
       credentials: 'omit',
       signal: AbortSignal.timeout(8000),
     });
     if (!isCatalogResponseUrl(response.url)) throw new Error('unexpected catalog response URL');
-    return { records: parseCatalog(await readCatalogCsv(response)), online: true };
+    const csv = await readCatalogCsv(response);
+    const records = parseCatalog(csv);
+    if ('caches' in window) {
+      void caches.open(savedPublicCache).then((cache) => cache.put(source, new Response(csv, {
+        headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+      }))).catch(() => {});
+    }
+    return records;
   } catch {
-    return { records: catalog.videos, online: false };
+    return undefined;
+  }
+}
+
+async function fetchBackupCatalog() {
+  const response = await fetch(new URL('./videos.json', import.meta.url), { cache: 'no-cache' });
+  if (!response.ok) throw new Error('catalog unavailable');
+  const { videos: records, source } = await response.json();
+  if (!Array.isArray(records)) throw new Error('invalid catalog');
+  const date = Date.parse(response.headers.get('last-modified'));
+  return { records, source, date: Number.isNaN(date) ? null : new Date(date) };
+}
+
+async function readSavedPublic(source) {
+  if (!source || !('caches' in window)) return;
+  try {
+    const response = await caches.match(source, { cacheName: savedPublicCache });
+    if (response) return parseCatalog(await readCatalogCsv(response));
+  } catch {
+    return undefined;
+  }
+}
+
+function compareBackup(state, backup) {
+  const backupClasses = catalogClassification(backup.records);
+  const publicClasses = state.online ? catalogClassification(state.records) : null;
+  const classified = (entries, key) => entries?.filter((item) => item[key]).length;
+  return {
+    backupCount: backup.records.length, backupTime: backup.date,
+    publicTypes: classified(publicClasses, 'types'), backupTypes: classified(backupClasses, 'types'),
+    publicStages: classified(publicClasses, 'stages'), backupStages: classified(backupClasses, 'stages'),
+    classification: publicClasses && compareClassifications(publicClasses, backupClasses),
+    current: state.online && state.records.length === backup.records.length
+      && JSON.stringify(state.records) === JSON.stringify(backup.records),
+  };
+}
+
+async function checkBackupStatus() {
+  const state = catalogState;
+  if (!state.online || state.backupChecked || state.backupPending || loadState !== 'ready') return;
+  state.backupPending = true;
+  renderCatalogStatus();
+  try {
+    Object.assign(state, compareBackup(state, await fetchBackupCatalog()));
+  } catch {
+    state.backupFailed = true;
+  } finally {
+    state.backupPending = false;
+    state.backupChecked = true;
+    if (catalogState === state) renderCatalogStatus();
   }
 }
 
@@ -1086,7 +1291,7 @@ function renderCatalogStatus() {
   const date = (value) => value ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium',
     timeStyle: 'short' }).format(value) : '확인할 수 없음';
   const { publicCount, backupCount, backupTime, checkedAt, online, current, classification,
-    publicTypes, backupTypes, publicStages, backupStages } = catalogState;
+    publicTypes, backupTypes, publicStages, backupStages, backupPending, backupFailed, cached } = catalogState;
   const lines = [['구글 시트 공개 목록', format(publicCount)], ['GitHub Pages 예비 목록', format(backupCount)],
     ['예비 목록 게시 시각', date(backupTime)], ['마지막 확인 시각', date(checkedAt)]];
   if (managementCounts) {
@@ -1109,8 +1314,11 @@ function renderCatalogStatus() {
   output.replaceChildren(...lines.flatMap(([label, value]) => [element('dt', label), element('dd', value)]));
   $('#status-summary').textContent = loadState === 'loading' ? '목록을 확인하는 중입니다.'
     : loadState === 'error' ? '영상 목록을 불러오지 못했습니다.'
+    : cached ? '이 기기에 보관된 마지막 공개 목록을 표시합니다.'
     : online === false ? '공개 목록 연결이 지연되어 예비 목록을 표시합니다.'
     : online === undefined ? '배포된 예비 목록을 표시합니다.'
+    : backupPending ? '예비 목록과 비교하는 중입니다.'
+    : backupFailed ? '공개 목록을 표시합니다. 예비 목록에 연결할 수 없습니다.'
     : current ? '공개 목록과 예비 목록이 일치합니다.'
     : classification?.differences ? '공개 목록을 표시합니다. 예비 목록의 영상 유형 또는 수업 단계가 다릅니다.'
     : '공개 목록을 표시합니다. 예비 목록은 다음 배포 때 갱신됩니다.';
@@ -1158,7 +1366,7 @@ function renderCoverage() {
     intro: (unit) => unit.introduction === 0, review: (unit) => unit.review > 0 };
   const matches = coverageRows.filter((unit) => (!grade || unit.grade === grade) && (!course || unit.subject === course)
     && (!term || unit.term === term) && (!mode || matchesStatus[mode](unit)));
-  const source = catalogState.online === true ? '웹 공개 목록' : '예비 목록';
+  const source = catalogState.online === true ? '웹 공개 목록' : catalogState.cached ? '이 기기에 보관된 목록' : '예비 목록';
   summary.textContent = source + ' 기준 ' + matches.length + '개 단원' + (mode === 'review' ? ' · 마지막 확인 후 90일이 지난 영상' : '');
   const list = element('ul', '', 'coverage-list');
   const draw = (start = 0) => matches.slice(start, start + 30).forEach((unit) => {
@@ -1218,19 +1426,13 @@ $('#add-to-collection').addEventListener('submit', (event) => {
     message.hidden = false;
     return;
   }
-  current.videos.push(pickingVideo.id);
-  selectedCollectionId = current.id;
-  storePersonal();
   $('#collection-picker').close();
-  if (collectionView() && !sharedCollection) {
-    if (detail.open) shelfNeedsRender = true;
-    else renderList();
-  }
-  showToast('‘' + current.name + '’에 담았습니다.');
+  addToBundle(current, pickingVideo, document.activeElement);
 });
 
 async function loadCatalog() {
-  if (loadState === 'loading' && catalogState.checkedAt) return;
+  if (catalogLoading) return;
+  catalogLoading = true;
   loadState = 'loading';
   coverageRows = undefined;
   count.textContent = '영상 목록을 불러오는 중입니다.';
@@ -1238,20 +1440,23 @@ async function loadCatalog() {
   renderCatalogStatus();
   if ($('#coverage').open) renderCoverage();
   try {
-    const response = await fetch(new URL('./videos.json', import.meta.url), { cache: 'no-cache' });
-    if (!response.ok) throw new Error('catalog not available');
-    const catalog = await response.json();
-    const { records, online } = await fetchLatestVideos(catalog);
-    const backupDate = new Date(response.headers.get('last-modified') || 'unavailable');
-    const backupClasses = catalogClassification(catalog.videos);
-    const publishedClasses = online ? catalogClassification(records) : null;
-    const classified = (entries, kind) => entries?.filter((entry) => entry[kind]).length;
-    catalogState = { backupCount: catalog.videos.length, backupTime: Number.isNaN(+backupDate) ? null : backupDate,
-      publicCount: online ? records.length : undefined, online, checkedAt: new Date(),
-      publicTypes: classified(publishedClasses, 'types'), backupTypes: classified(backupClasses, 'types'),
-      publicStages: classified(publishedClasses, 'stages'), backupStages: classified(backupClasses, 'stages'),
-      classification: publishedClasses && compareClassifications(publishedClasses, backupClasses),
-      current: online && records.length === catalog.videos.length && JSON.stringify(records) === JSON.stringify(catalog.videos) };
+    let records = catalogSource ? await fetchPublishedRecords(catalogSource) : undefined;
+    let online = catalogSource ? Boolean(records) : undefined;
+    let backup;
+    if (!records) {
+      backup = await fetchBackupCatalog().catch(() => undefined);
+      if (!catalogSource && backup?.source) {
+        records = await fetchPublishedRecords(backup.source);
+        online = Boolean(records);
+      }
+      records ??= backup?.records;
+    }
+    const saved = records ? undefined : await readSavedPublic(catalogSource);
+    records ??= saved;
+    if (!records) throw new Error('catalog unavailable');
+    catalogState = { records: online ? records : undefined, publicCount: online ? records.length : undefined,
+      online, cached: Boolean(saved), checkedAt: new Date(), backupChecked: Boolean(backup) };
+    if (backup) Object.assign(catalogState, compareBackup(catalogState, backup));
     videos = records.map((video) => {
       const units = lessonUnits(video);
       const stages = lessonStages(video);
@@ -1268,12 +1473,15 @@ async function loadCatalog() {
   } catch {
     loadState = 'error';
     catalogState = { checkedAt: new Date() };
+  } finally {
+    catalogLoading = false;
   }
   renderCatalogStatus();
   if ($('#coverage').open) renderCoverage();
   updateUnitFilter(selectedUnit);
   renderList();
   syncDetail();
+  if ($('#catalog-status').open) void checkBackupStatus();
 }
 
 renderGrades();
@@ -1354,7 +1562,10 @@ $('#more').addEventListener('click', () => {
 });
 $('.share-site').addEventListener('click', () => copyLink(pageUrl(), $('.hero')));
 $('#share-list').addEventListener('click', () => copyLink(listUrl(), $('#list-actions')));
-$('#show-status').addEventListener('click', () => $('#catalog-status').showModal());
+$('#show-status').addEventListener('click', () => {
+  $('#catalog-status').showModal();
+  void checkBackupStatus();
+});
 if (managementCounts) $('#catalog-status').showModal();
 $('#refresh-status').addEventListener('click', loadCatalog);
 $('#show-coverage').addEventListener('click', openCoverage);

@@ -7,6 +7,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>초등 수업 대백과</title>
   <meta name="theme-color" content="#6366f1">
+  <meta name="lesson-catalog-source" content="">
   <meta property="og:type" content="website">
   <meta property="og:title" content="초등 수업 대백과">
   <meta property="og:description" content="초등학교 1~6학년 교과와 계기교육에 활용할 수 있는 수업 영상을 찾아보세요.">
@@ -47,6 +48,10 @@
           <button type="submit">검색</button>
         </form>
         <a class="quiet hero-occasion" id="current-occasion" href="./" hidden>이번 달 계기교육</a>
+      </div>
+      <div id="recent-units" class="recent-units" aria-label="최근 본 단원" role="group" hidden>
+        <p>최근 본 단원</p>
+        <div id="recent-unit-links"></div>
       </div>
     </section>
     <section class="library" aria-labelledby="library-title">
@@ -102,6 +107,7 @@
           <button id="share-list" type="button" class="quiet" hidden>목록 링크 복사</button>
         </div>
       </div>
+      <div id="quick-filters" class="quick-filters" role="group" aria-label="빠른 검색 조건" hidden></div>
       <section id="unit-recommendations" class="unit-recommendations" aria-labelledby="unit-recommendations-title" hidden>
         <h3 id="unit-recommendations-title">단원 추천 영상</h3>
         <ul id="unit-recommendation-items"></ul>
@@ -143,11 +149,11 @@
       <div class="detail-actions"><button type="submit" class="primary">꾸러미에 넣기</button></div>
     </form>
   </dialog>
-  <p id="toast" class="toast" role="status" hidden></p>
+  <div id="toast" class="toast" hidden><span id="toast-message" role="status"></span></div>
   <template id="card-template">
     <article class="card">
       <a class="card-image"><img loading="lazy" decoding="async" alt=""><span class="play" aria-hidden="true"></span><span class="duration"></span></a>
-      <div class="card-body"><div class="badges"></div><h3><a class="card-title"></a></h3><p class="card-topic"></p><div class="card-actions"><p class="card-channel"></p><div class="card-buttons"><button type="button" class="quiet add-to-bundle">꾸러미에 넣기</button><button type="button" class="quiet save-video">저장</button></div></div></div>
+      <div class="card-body"><div class="badges"></div><h3><a class="card-title"></a></h3><p class="card-topic"></p><div class="card-actions"><p class="card-channel"></p><div class="card-buttons"><button type="button" class="quiet save-video">저장</button></div></div></div>
     </article>
   </template>
   <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));</script>

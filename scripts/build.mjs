@@ -28,6 +28,11 @@ for (const name of ['index.html', 'style.css', ...moduleNames]) {
   if (name === 'index.html') {
     asset = asset.toString('utf8').replace('src="./app.js"', 'src="./app.js?v=' + moduleVersion + '"')
       .replace('href="./style.css"', 'href="./style.css?v=' + styleVersion + '"');
+    if (catalogSource) {
+      const escaped = catalogSource.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+      asset = asset.replace('<meta name="lesson-catalog-source" content="">',
+        '<meta name="lesson-catalog-source" content="' + escaped + '">');
+    }
   } else if (modules.has(name)) {
     asset = asset.replace(/(from '\.\/(?:curriculum|catalog|collections|lesson-tools)\.js)'/g, '$1?v=' + moduleVersion + "'");
   }
