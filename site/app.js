@@ -36,6 +36,7 @@ const storageKey = 'everything-class-personal-v1';
 const catalogSource = $('meta[name="lesson-catalog-source"]')?.content;
 const savedPublicCache = 'everything-class-public-v1';
 const catalogTipRequests = new Map();
+let backupTipRequest;
 const reportForm = 'https://docs.google.com/forms/d/e/1FAIpQLSdeZclUf1FV89rzR_OWGSq9zlNqvpNO8ICBQNZ5TrgkiyeB7A/viewform';
 const unavailableVideos = new Set();
 const playbackCheckDialog = $('#playback-check');
@@ -1739,7 +1740,13 @@ async function fetchCatalogTip(video) {
     catalogTipRequests.set(shard.href, request);
   }
   const entries = await catalogTipRequests.get(shard.href);
-  return videosById.get(video.id)?.tip ?? entries?.get(video.id);
+  const tip = videosById.get(video.id)?.tip ?? entries?.get(video.id);
+  if (typeof tip === 'string') return tip;
+  backupTipRequest ??= fetchBackupCatalog()
+    .then(({ records }) => new Map(records.map(({ id, tip }) => [id, tip])))
+    .catch(() => { backupTipRequest = undefined; });
+  const fallback = await backupTipRequest;
+  return videosById.get(video.id)?.tip ?? fallback?.get(video.id);
 }
 
 async function fetchBackupCatalog() {
