@@ -724,7 +724,7 @@ function renderCollections() {
       libraryTitle.focus({ preventScroll: true });
     }, 'primary'));
   } else {
-    const actions = element('div', '', 'collection-bar');
+    const actions = element('div', '', 'collection-bar collection-setup');
     if (personal.collections.length) {
       const select = element('select');
       select.setAttribute('aria-label', '내 꾸러미 선택');
@@ -735,7 +735,9 @@ function renderCollections() {
         renderList();
         results.querySelector('select')?.focus();
       });
-      actions.append(select);
+      const field = element('label', '내 꾸러미', 'collection-select');
+      field.append(select);
+      actions.append(field);
     }
     actions.append(collectionNameForm('새 꾸러미', '', (name) => { addCollection(name); renderList(); libraryTitle.focus(); }));
     panel.append(actions);
@@ -746,7 +748,7 @@ function renderCollections() {
     return;
   }
   if (!sharedCollection) {
-    const actions = element('div', '', 'collection-bar');
+    const actions = element('div', '', 'collection-bar collection-manage');
     actions.append(collectionNameForm('이름 바꾸기', current.name, (name) => {
       current.name = name;
       storePersonal();
@@ -783,6 +785,7 @@ function renderCollections() {
   current.videos.forEach((id, index) => {
     const video = videosById.get(id);
     const item = element('li');
+    const row = element('div', '', 'collection-item');
     const identity = element('div', '', 'collection-video');
     if (video) {
       const clip = plannedClip(current, video);
@@ -793,7 +796,7 @@ function renderCollections() {
       identity.append(link, element('small', [video.stages.join(' · '), range, '재생 ' + stamp(clip.duration)].filter(Boolean).join(' · ')));
       if (clip.prompt) identity.append(element('p', '발문 · ' + clip.prompt, 'lesson-bundle-prompt'));
     } else identity.append(element('p', '공개 목록에서 찾을 수 없는 영상'));
-    item.append(identity);
+    row.append(identity);
     if (!sharedCollection) {
       const tools = element('div', '', 'collection-order');
       const move = (label, delta) => {
@@ -819,8 +822,9 @@ function renderCollections() {
         edit.setAttribute('aria-label', video.title + ' 재생 구간·발문 편집');
         tools.append(edit);
       }
-      item.append(tools);
+      row.append(tools);
     }
+    item.append(row);
     list.append(item);
   });
   panel.append(current.videos.length ? list : element('p', '영상 카드의 ‘꾸러미에 넣기’로 첫 영상을 추가하세요.', 'detail-meta'));
@@ -1268,15 +1272,16 @@ function renderVideoDetail(content, video) {
   const save = element('button', '', 'quiet save-video');
   save.type = 'button';
   bindSaveButton(save, video);
-  actions.append(play, source, button('영상 링크 복사', () => copyLink(videoUrl(video.id), content)), save,
-    bundleActions(video), report);
+  actions.append(play, save, bundleActions(video), button('영상 링크 복사', () => copyLink(videoUrl(video.id), actions)));
+  const links = element('div', '', 'detail-links');
+  links.append(source, report);
   if (classroom && choicesForVideo(video).choices.length) {
-    actions.prepend(button('같은 단원 대체 영상', () => {
+    actions.append(button('같은 단원 대체 영상', () => {
       showAlternatives(video, alternatives);
       alternatives.querySelector('a')?.focus();
     }));
   }
-  content.append(stage, message, alternatives);
+  content.append(stage, message, alternatives, actions);
   const prompt = element('p', '', 'lesson-bundle-prompt');
   const updateTip = (text) => {
     const lines = text.split(/\r?\n/).filter(Boolean);
@@ -1300,7 +1305,7 @@ function renderVideoDetail(content, video) {
     void loadTip();
   }
   content.append(prompt);
-  content.append(tip, actions);
+  content.append(tip, links);
   return start;
 }
 
