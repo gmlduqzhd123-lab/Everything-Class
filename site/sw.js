@@ -1,13 +1,41 @@
-// 초등 수업 대백과 오프라인 지원 — 같은 주소(github.io)의 다른 엽쌤 앱과 캐시 저장소를 같이 쓰므로 내 접두어 캐시만 지운다
-// 영상 목록(videos.json)과 화면 파일은 항상 네트워크 우선이라 시트 갱신이 바로 보인다. 유튜브 등 다른 주소 요청은 건드리지 않는다.
-const CACHE = 'everything-class-v1';
 const CACHE_PREFIX = 'everything-class-v';
-const CORE = ['./', './index.html', './style.css', './manifest.webmanifest', './ys-install.js', './ys-qr.js', './qr.svg', './icons/icon-192.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
-self.addEventListener('fetch', e => {
-  const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(fetch(req).then(res => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then(x => x.put(req, c)); } return res; })
-    .catch(() => caches.match(req).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))));
+const CACHE = CACHE_PREFIX + '2';
+const ASSETS = [];
+const CORE = ['./', './index.html', './manifest.webmanifest', './ys-install.js', './ys-qr.js', './qr.svg',
+  './icons/icon-192.png', ...ASSETS];
+const scope = new URL(self.registration.scope);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys
+    .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+    .map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  const path = url.pathname.slice(scope.pathname.length);
+  const immutable = /^catalog-tips\/[a-f0-9]{16}\/\d+\.json$/.test(path)
+    || (/^[^/]+\.(?:js|css)$/.test(path) && url.searchParams.has('v'));
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    if (immutable) {
+      const saved = await cache.match(request);
+      if (saved) return saved;
+    }
+    try {
+      const response = await fetch(request);
+      if (response.ok) event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+      return response;
+    } catch {
+      return await cache.match(request)
+        ?? (request.mode === 'navigate' ? await cache.match('./index.html') : undefined)
+        ?? Response.error();
+    }
+  })());
 });

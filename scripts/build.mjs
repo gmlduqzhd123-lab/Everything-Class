@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { curriculum, grades } from '../site/curriculum.js';
 import { catalogSizeWarningBytes, maxCatalogBytes, parseCatalog, publishedCatalogUrl } from '../site/catalog.js';
+import { encodeCatalogIndex } from '../site/catalog-index.js';
 
 const input = process.env.CATALOG_FILE || new URL('../catalog/videos.csv', import.meta.url);
 const staging = new URL('../dist/', import.meta.url);
@@ -16,8 +17,11 @@ const missing = expected.filter((pair) => !covered.has(pair));
 
 await mkdir(staging, { recursive: true });
 const catalog = JSON.stringify({ videos: records, source: catalogSource }) + '\n';
+const catalogRevision = createHash('sha256').update(catalog).digest('hex').slice(0, 16);
+const { index, tips } = encodeCatalogIndex(records, catalogRevision, catalogSource);
+const catalogIndex = JSON.stringify(index) + '\n';
 const revision = createHash('sha256');
-const moduleNames = ['app.js', 'curriculum.js', 'catalog.js', 'collections.js', 'lesson-tools.js'];
+const moduleNames = ['app.js', 'curriculum.js', 'catalog.js', 'catalog-index.js', 'collections.js', 'lesson-tools.js'];
 const modules = new Map(await Promise.all(moduleNames.map(async (name) => [
   name, await readFile(new URL('../site/' + name, import.meta.url), 'utf8'),
 ])));
@@ -35,7 +39,7 @@ for (const name of ['index.html', 'style.css', ...moduleNames]) {
         '<meta name="lesson-catalog-source" content="' + escaped + '">');
     }
   } else if (modules.has(name)) {
-    asset = asset.replace(/(from '\.\/(?:curriculum|catalog|collections|lesson-tools)\.js)'/g, '$1?v=' + moduleVersion + "'");
+    asset = asset.replace(/(from '\.\/(?:curriculum|catalog|catalog-index|collections|lesson-tools)\.js)'/g, '$1?v=' + moduleVersion + "'");
   }
   await writeFile(new URL(name, staging), asset);
   revision.update(name + '\0').update(asset).update('\0');
@@ -45,14 +49,23 @@ const sharedFiles = ['ys-install.js', 'ys-qr.js', 'qr.svg', 'og-image.jpg', 'man
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 await mkdir(new URL('icons/', staging), { recursive: true });
 for (const name of sharedFiles) {
-  const asset = await readFile(new URL('../site/' + name, import.meta.url));
+  let asset = await readFile(new URL('../site/' + name, import.meta.url));
+  if (name === 'sw.js') {
+    const offlineAssets = ['./style.css?v=' + styleVersion, ...moduleNames.map((module) => './' + module + '?v=' + moduleVersion)];
+    asset = asset.toString('utf8').replace('const ASSETS = [];', 'const ASSETS = ' + JSON.stringify(offlineAssets) + ';');
+  }
   await writeFile(new URL(name, staging), asset);
   revision.update(name + '\0').update(asset).update('\0');
 }
 await writeFile(new URL('videos.json', staging), catalog);
+await writeFile(new URL('catalog-index.json', staging), catalogIndex);
+const tipsFolder = new URL('catalog-tips/' + catalogRevision + '/', staging);
+await mkdir(tipsFolder, { recursive: true });
+await Promise.all(tips.map((entries, shard) => writeFile(new URL(shard + '.json', tipsFolder),
+  JSON.stringify({ revision: catalogRevision, entries }) + '\n')));
 const builtAt = new Date().toISOString();
 await writeFile(new URL('catalog-status.csv', staging), 'count,builtAt\n' + records.length + ',' + builtAt + '\n');
-await writeFile(new URL('revision.txt', staging), revision.update(catalog).digest('hex') + '\n');
+await writeFile(new URL('revision.txt', staging), revision.update(catalog).update(catalogIndex).digest('hex') + '\n');
 console.log('영상 ' + records.length + '건 · 학년–분류 ' + covered.size + '/' + expected.length + '개 조합');
 if (missing.length) console.warn('자료가 없는 학년–분류 ' + missing.join(', '));
 if (csv.byteLength >= catalogSizeWarningBytes) {

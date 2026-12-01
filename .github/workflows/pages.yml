@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Test publication safeguards
+        run: node --test google-apps-script/catalog-sync.test.mjs
       - name: Build from published Sheet
         if: github.ref == 'refs/heads/main' && vars.PUBLIC_CATALOG_CSV_URL != ''
         env:

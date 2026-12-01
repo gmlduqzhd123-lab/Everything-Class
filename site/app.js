@@ -1,6 +1,7 @@
 import { grades, curriculum, integrated, occasionSubject, subjectOptions } from './curriculum.js';
 import { isCatalogResponseUrl, lessonStageNames, lessonStages, lessonUnits, occasionMonths, parseCatalog, playbackGuide,
   publishedCatalogRequestUrl, readCatalogCsv, recommendationStages, videoTypeNames, videoTypes } from './catalog.js';
+import { catalogTipShard, decodeCatalogIndex } from './catalog-index.js';
 import { backupSizeLimit, cleanVideoIds, collectionVideoLimit, exportLibrary, lessonPromptLimit, mergeLibrary, moveCollectionVideo,
   plannedClip, readCollections, readLibraryBackup, readSharedCollection, setSharedCollection } from './collections.js';
 import { alternativeVideos, catalogClassification, compareClassifications, designatedAlternative, unitCoverage } from './lesson-tools.js';
@@ -34,10 +35,12 @@ const pageSize = 12;
 const storageKey = 'everything-class-personal-v1';
 const catalogSource = $('meta[name="lesson-catalog-source"]')?.content;
 const savedPublicCache = 'everything-class-public-v1';
+const catalogTipRequests = new Map();
 const reportForm = 'https://docs.google.com/forms/d/e/1FAIpQLSdeZclUf1FV89rzR_OWGSq9zlNqvpNO8ICBQNZ5TrgkiyeB7A/viewform';
 const unavailableVideos = new Set();
 const playbackCheckDialog = $('#playback-check');
 const playbackChecksKey = 'everything-class-playback-checks-v1';
+const classroomPositionsKey = 'everything-class-classroom-positions-v1';
 let currentPlaybackCheck;
 const opsMatch = /^#ops=(\d{1,7}),(\d{1,7})$/.exec(location.hash);
 const managementCounts = opsMatch ? opsMatch.slice(1).map(Number) : null;
@@ -73,6 +76,7 @@ let playerApi;
 let playerTimer;
 let toastTimer;
 let renderedVideo;
+let updateOpenTip;
 let detailReturn;
 let classroom;
 let shelfNeedsRender = false;
@@ -469,14 +473,62 @@ function addCollection(name, ids = [], plans) {
   return collection;
 }
 
-function beginClassroom(collection, trigger, replacement, autoplay = true) {
+function classroomPositionKey(collection) {
+  return collection.id ?? setSharedCollection(pageUrl(), collection).href;
+}
+
+function readClassroomPositions() {
+  try {
+    return new Map(JSON.parse(localStorage.getItem(classroomPositionsKey) ?? '[]'));
+  } catch {
+    return new Map();
+  }
+}
+
+function classroomPosition(collection) {
+  const position = readClassroomPositions().get(classroomPositionKey(collection));
+  if (!position || !collection.videos.includes(position.slot) || !videosById.has(position.slot)
+    || !videosById.has(position.id) || !Number.isFinite(position.time)) return undefined;
+  return position;
+}
+
+function saveClassroomPosition(time) {
+  if (!classroom || !Number.isFinite(time)) return;
+  const { collection, index, videos: sequence, planVideos } = classroom;
+  const key = classroomPositionKey(collection);
+  const positions = readClassroomPositions();
+  positions.delete(key);
+  positions.set(key, { id: sequence[index], slot: planVideos[index], time: Math.floor(time) });
+  try {
+    localStorage.setItem(classroomPositionsKey, JSON.stringify([...positions].slice(-40)));
+  } catch {}
+}
+
+function captureClassroomPosition() {
+  if (classroom?.videos[classroom.index] !== renderedVideo || !player) return;
+  try {
+    const time = player.getCurrentTime();
+    if (time > 0) saveClassroomPosition(time);
+  } catch {}
+}
+
+function beginClassroom(collection, trigger, { replacements = new Map(), resume } = {}) {
   const playable = collection.videos.filter((id) => videosById.has(id));
-  if (!playable.length || replacement && (playable[0] !== replacement.from || !videosById.has(replacement.to))) return false;
-  classroom = { name: collection.name, videos: playable.slice(), planVideos: playable, collection, index: 0 };
-  if (replacement) replaceClassroomVideo(replacement.to);
+  if (!playable.length) return false;
+  classroom = { name: collection.name, videos: playable.slice(), planVideos: playable, collection, index: 0, resume };
+  for (const [from, to] of replacements) {
+    const index = classroom.planVideos.indexOf(from);
+    if (index >= 0 && videosById.has(to) && !classroom.videos.includes(to)) {
+      classroom.videos[index] = to;
+    }
+  }
+  if (resume) {
+    classroom.index = playable.indexOf(resume.slot);
+    if (resume.id !== resume.slot) replaceClassroomVideo(resume.id);
+  }
   detailReturn = { link: trigger, x: window.scrollX, y: window.scrollY };
-  updateUrl((params) => params.set('video', classroom.videos[0]), 'pushState', { fromList: true });
-  syncDetail(autoplay, detail.open);
+  updateUrl((params) => params.set('video', classroom.videos[classroom.index]), 'pushState', { fromList: true });
+  syncDetail(false, detail.open);
   return true;
 }
 
@@ -714,9 +766,16 @@ function renderCollections() {
     const total = playable.reduce((sum, id) => sum + plannedClip(current, videosById.get(id)).duration, 0);
     const missing = current.videos.length - playable.length;
     const timing = '총 재생 ' + stamp(total) + (missing ? ' · 확인할 수 없는 영상 ' + missing + '편 제외' : '');
-    const show = button('교실 화면 열기', () => beginClassroom(current, show, undefined, false), 'primary');
+    const show = button('교실 화면 열기', () => beginClassroom(current, show), 'primary');
     const check = button('재생 점검', () => openPlaybackCheck(current, check));
-    controls.append(element('strong', timing), show, check);
+    controls.append(element('strong', timing), show);
+    const position = classroomPosition(current);
+    if (position) {
+      const resume = button('수업 이어 열기', () => beginClassroom(current, resume, { resume: position }));
+      resume.title = videosById.get(position.id).title + ' · ' + stamp(position.time);
+      controls.append(resume);
+    }
+    controls.append(check);
     panel.append(controls);
   }
   const list = element('ol', '', 'collection-list');
@@ -929,6 +988,7 @@ function showView(next) {
 
 function renderUnitRecommendations(matching, state) {
   const items = [];
+  const selected = [];
   if (state.unit) {
     const seen = new Set();
     for (const stages of [['도입'], ['개념 설명', '활동'], ['정리']]) {
@@ -937,6 +997,7 @@ function renderUnitRecommendations(matching, state) {
       const video = matching.find((item) => isEligible(item) && item.tags.includes('우선추천')) ?? matching.find(isEligible);
       if (!video) continue;
       seen.add(video.id);
+      selected.push(video);
       const stage = stages.find((name) => video.recommendations.includes(name));
       const item = element('li');
       const link = element('a', video.title, 'card-title');
@@ -958,7 +1019,26 @@ function renderUnitRecommendations(matching, state) {
     }
   }
   $('#unit-recommendation-items').replaceChildren(...items);
+  const saveLesson = $('#save-unit-lesson');
+  saveLesson.hidden = selected.length !== 3;
+  saveLesson.onclick = selected.length === 3 ? () => saveUnitLesson(selected, state) : null;
   recommendations.hidden = !items.length;
+}
+
+function saveUnitLesson(selected, state) {
+  const plans = Object.fromEntries(selected.map((video) => [video.id, {
+    start: video.start,
+    end: video.end,
+    prompt: video.tip.split(/\r?\n/).find((line) => /^수업 질문\s*·\s*\S/.test(line))
+      ?.replace(/^수업 질문\s*·\s*/, '').slice(0, lessonPromptLimit) ?? '',
+  }]));
+  const name = [state.grade && state.grade + '학년', state.subject, state.unit].filter(Boolean).join(' ').slice(0, 50);
+  addCollection(name, selected.map(({ id }) => id), plans);
+  leaveSharedCollection();
+  shelf = 'collections';
+  showView('shelf');
+  libraryTitle.focus();
+  showToast('도입·전개·정리 영상 3편을 수업 꾸러미에 담았습니다.');
 }
 
 function renderList() {
@@ -1011,6 +1091,7 @@ function renderList() {
 }
 
 function stopPlayer() {
+  captureClassroomPosition();
   clearTimeout(playerTimer);
   player?.destroy();
   player = undefined;
@@ -1036,6 +1117,7 @@ function syncDetail(autoplay = false, force = false) {
       classroom = undefined;
       detailBody.replaceChildren();
       renderedVideo = undefined;
+      updateOpenTip = undefined;
       if (shelfNeedsRender) renderList();
       shelfNeedsRender = false;
       const trigger = detailReturn?.link;
@@ -1047,13 +1129,16 @@ function syncDetail(autoplay = false, force = false) {
     }
     return;
   }
-  if (detail.open && renderedVideo === id && !force) return;
+  const video = videosById.get(id);
+  const detailState = video ? 'ready' : catalogLoading ? 'pending' : 'missing';
+  if (detail.open && renderedVideo === id && detailBody.dataset.catalogDetail === detailState && !force) return;
   stopPlayer();
   renderedVideo = id;
-  const video = videosById.get(id);
+  updateOpenTip = undefined;
+  detailBody.dataset.catalogDetail = detailState;
   const content = element('section', '', 'detail-content');
   const top = element('div', '', 'detail-top');
-  const heading = element('h2', video?.title || '영상을 찾을 수 없습니다');
+  const heading = element('h2', video?.title || (detailState === 'pending' ? '영상 정보 확인 중' : '영상을 찾을 수 없습니다'));
   heading.id = 'video-title';
   const close = button(classroom ? '꾸러미로 돌아가기' : '닫기', closeDetail);
   if (classroom) {
@@ -1064,7 +1149,11 @@ function syncDetail(autoplay = false, force = false) {
   content.append(top);
 
   let start;
-  if (!video) {
+  if (detailState === 'pending') {
+    const pending = element('p', '최신 공개 목록에서 이 영상을 확인하고 있습니다.', 'detail-meta');
+    pending.setAttribute('role', 'status');
+    content.append(pending);
+  } else if (!video) {
     content.append(element('p', '공개 목록에서 영상이 내려갔거나 주소가 바뀌었습니다.', 'detail-meta'));
     const actions = element('div', '', 'detail-actions');
     actions.append(button('영상 목록으로', closeDetail, 'primary'));
@@ -1099,7 +1188,12 @@ function renderVideoDetail(content, video) {
     const jump = (offset, label) => {
       const destination = series[position + offset];
       const control = button(label, () => {
-        if (classroom) classroom.index += offset;
+        if (classroom) {
+          captureClassroomPosition();
+          classroom.index += offset;
+          classroom.resume = undefined;
+          shelfNeedsRender = true;
+        }
         updateUrl((params) => params.set('video', destination));
         syncDetail(true, Boolean(classroom));
       });
@@ -1117,10 +1211,17 @@ function renderVideoDetail(content, video) {
     content.append(controls);
   }
 
+  const resume = classroom?.resume;
+  const resumeTime = resume?.id === video.id && resume.time > (clip.start ?? 0)
+    && resume.time < (clip.end ?? video.duration) - 1 ? resume.time : null;
+  if (classroom) {
+    saveClassroomPosition(resumeTime ?? clip.start ?? 0);
+    shelfNeedsRender = true;
+  }
   const stage = element('div', '', 'player-stage');
-  const start = () => playVideo({ ...video, start: clip.start, end: clip.end }, stage, message, alternatives, play);
+  const start = () => playVideo({ ...video, start: resumeTime ?? clip.start, end: clip.end }, stage, message, alternatives, play);
   const poster = button('', start, 'player-poster');
-  poster.setAttribute('aria-label', '영상 재생');
+  poster.setAttribute('aria-label', resumeTime === null ? '영상 재생' : stamp(resumeTime) + '부터 이어 재생');
   const thumbnail = element('img');
   thumbnail.alt = '';
   fillThumbnail(thumbnail, video.id);
@@ -1140,14 +1241,16 @@ function renderVideoDetail(content, video) {
   }
 
   const tip = element('div', '', 'detail-tip');
-  tip.append(element('strong', '수업 활용 팁'), ...video.tip.split(/\r?\n/).filter(Boolean).map((text) => element('p', text)));
+  const tipCopy = element('div');
+  tip.append(element('strong', '수업 활용 팁'), tipCopy);
   if (clip.start !== null || clip.end !== null) {
     tip.append(element('p', (clip.custom ? '꾸러미 구간 ' : '추천 구간 ')
       + stamp(clip.start ?? 0) + (clip.end === null ? '부터' : '–' + stamp(clip.end))));
   }
 
   const actions = element('div', '', 'detail-actions');
-  const play = button(video.playback.status === 'replace' ? '원본 재생 시도'
+  const play = button(resumeTime !== null ? stamp(resumeTime) + '부터 이어 재생'
+    : video.playback.status === 'replace' ? '원본 재생 시도'
     : clip.custom && (clip.start !== null || clip.end !== null) ? '꾸러미 구간 재생'
     : clip.start !== null ? '추천 구간 재생' : '영상 재생', start, 'primary');
   const source = element('a', 'YouTube에서 열기 ↗', 'quiet');
@@ -1173,9 +1276,29 @@ function renderVideoDetail(content, video) {
     }));
   }
   content.append(stage, message, alternatives);
-  const classroomQuestion = classroom && video.tip.split(/\r?\n/).find((text) => /^수업 질문\s*·\s*\S/.test(text));
-  const prompt = clip.prompt ? '수업 발문 · ' + clip.prompt : classroomQuestion;
-  if (prompt) content.append(element('p', prompt, 'lesson-bundle-prompt'));
+  const prompt = element('p', '', 'lesson-bundle-prompt');
+  const updateTip = (text) => {
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    tipCopy.replaceChildren(...lines.map((line) => element('p', line)));
+    prompt.textContent = clip.prompt ? '수업 발문 · ' + clip.prompt
+      : classroom ? lines.find((line) => /^수업 질문\s*·\s*\S/.test(line)) ?? '' : '';
+    prompt.hidden = !prompt.textContent;
+  };
+  updateTip(video.tip ?? '');
+  if (video.tipRevision) updateOpenTip = updateTip;
+  if (video.tip === null) {
+    const loadTip = async () => {
+      const loading = element('p', '활용 팁을 불러오는 중입니다.');
+      loading.setAttribute('role', 'status');
+      tipCopy.replaceChildren(loading);
+      const text = await fetchCatalogTip(video);
+      if (!content.isConnected) return;
+      if (typeof text === 'string') updateTip(text);
+      else tipCopy.replaceChildren(button('활용 팁 다시 불러오기', loadTip));
+    };
+    void loadTip();
+  }
+  content.append(prompt);
   content.append(tip, actions);
   return start;
 }
@@ -1201,7 +1324,11 @@ function showAlternatives(video, panel) {
     link.addEventListener('click', (event) => {
       if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
-      if (classroom) replaceClassroomVideo(item.id);
+      if (classroom) {
+        captureClassroomPosition();
+        replaceClassroomVideo(item.id);
+        classroom.resume = undefined;
+      }
       updateUrl((params) => params.set('video', item.id));
       syncDetail(true);
     });
@@ -1232,70 +1359,118 @@ function rememberPlaybackCheck(videoId) {
 }
 
 function openPlaybackCheck(collection, trigger) {
-  const first = collection.videos.map((id) => videosById.get(id)).find(Boolean);
-  if (!first || playbackCheckDialog.open) return;
-  const backup = choicesForVideo(first).choices[0];
-  const rows = [first, backup].filter(Boolean).map((video, index) => ({
-    video,
-    role: index ? '같은 단원 대체' : '첫 영상',
-    clip: plannedClip(index ? undefined : collection, video),
-  }));
+  if (playbackCheckDialog.open) return;
   const list = $('#playback-check-items');
   const stage = $('#playback-check-stage');
   const status = $('#playback-check-status');
   const actions = $('#playback-check-actions');
   const labels = readPlaybackChecks();
+  const replacements = new Map();
+  const originalIds = new Set(collection.videos);
   list.replaceChildren();
-  for (const row of rows) {
+  const rows = collection.videos.map((id, index) => {
+    const video = videosById.get(id);
+    const clip = video && plannedClip(collection, video);
     const item = element('li');
-    const text = element('div');
-    text.append(element('strong', row.role), element('small', row.video.title + ' · ' + stamp(row.clip.duration)));
-    const last = labels.get(row.video.id);
-    if (last) text.append(element('small', '이 브라우저에서 확인 · ' + new Date(last).toLocaleDateString('ko-KR')));
-    row.result = element('span', '대기', 'badge');
-    item.append(text, row.result);
+    const title = element('div');
+    title.append(element('strong', (index + 1) + '. ' + (video?.title ?? '공개 목록에서 찾을 수 없는 영상')));
+    if (clip) title.append(element('small', '점검 구간 ' + stamp(clip.start ?? 0) + '–' + stamp(clip.end ?? video.duration)));
+    const last = labels.get(id);
+    if (last) title.append(element('small', '이 브라우저에서 확인 · ' + new Date(last).toLocaleDateString('ko-KR')));
+    const result = element('span', video ? '대기' : '목록에 없음', 'badge');
+    const alternative = element('div', '', 'playback-check-alternative');
+    item.append(title, result, alternative);
     list.append(item);
-  }
-  if (!backup) list.append(element('li', '같은 단원의 대체 영상이 없습니다.'));
+    return { video, clip, result, alternative };
+  });
+
   status.textContent = '';
   stage.hidden = true;
-  const session = { trigger, controller: null };
+  const session = { trigger, controller: new AbortController() };
+  const { signal } = session.controller;
   currentPlaybackCheck = session;
+  const outcomeLabel = { ok: '재생 확인', error: '재생 불가', timeout: '확인 안 됨' };
   const begin = button('음소거 점검 시작', run, 'primary');
   actions.replaceChildren(begin);
   playbackCheckDialog.showModal();
   begin.focus({ preventScroll: true });
 
-  async function run() {
-    const controller = new AbortController();
-    const { signal } = controller;
-    session.controller = controller;
-    actions.replaceChildren();
-    for (const row of rows) row.result.textContent = '대기';
-    for (const row of rows) {
-      row.result.textContent = '점검 중';
-      status.textContent = row.role + ' 재생 확인 중';
-      stage.hidden = false;
-      row.outcome = await probeMutedPlayback({ ...row.video, start: row.clip.start, end: row.clip.end }, stage, signal);
-      if (signal.aborted) return;
-      row.result.textContent = { ok: '재생 확인', error: '재생 불가', timeout: '확인 안 됨' }[row.outcome];
-      if (row.outcome === 'ok') rememberPlaybackCheck(row.video.id);
+  async function test(video, clip) {
+    stage.hidden = false;
+    const result = await probeMutedPlayback({ ...video, start: clip.start, end: clip.end }, stage, signal);
+    if (!signal.aborted) {
+      stage.hidden = true;
+      if (result === 'ok') rememberPlaybackCheck(video.id);
     }
-    stage.hidden = true;
+    return result;
+  }
+
+  function renderAlternatives() {
+    rows.forEach(({ video, alternative, outcome }, index) => {
+      alternative.replaceChildren();
+      if (!video || index && outcome === 'ok') return;
+      const chosen = replacements.get(video.id);
+      if (chosen) {
+        alternative.append(element('small', '대체 적용 · ' + videosById.get(chosen).title),
+          button('대체 취소', () => { replacements.delete(video.id); renderAlternatives(); }));
+        return;
+      }
+      const used = new Set(replacements.values());
+      const candidate = choicesForVideo(video).choices.find(({ id }) => !originalIds.has(id) && !used.has(id));
+      if (!candidate) return;
+      const check = button('같은 단원 대체 영상 점검', async () => {
+        setControlsDisabled(true);
+        status.textContent = '대체 영상 확인 중 · ' + candidate.title;
+        const result = await test(candidate, plannedClip(undefined, candidate));
+        if (signal.aborted) return;
+        setControlsDisabled(false);
+        status.textContent = '대체 영상 · ' + outcomeLabel[result];
+        if (result === 'ok') {
+          const apply = button('이 영상으로 대체', () => {
+            replacements.set(video.id, candidate.id);
+            renderAlternatives();
+            launch.focus({ preventScroll: true });
+          });
+          alternative.replaceChildren(element('small', candidate.title), apply);
+          apply.focus({ preventScroll: true });
+        }
+      });
+      alternative.append(check);
+    });
+  }
+
+  function setControlsDisabled(disabled) {
+    for (const control of [...list.querySelectorAll('button'), ...actions.querySelectorAll('button')]) {
+      control.disabled = disabled;
+    }
+  }
+
+  const launch = button('교실 화면 열기', () => {
+    playbackCheckDialog.close();
+    beginClassroom(collection, trigger, { replacements });
+  }, 'primary');
+
+  async function run() {
+    replacements.clear();
+    setControlsDisabled(true);
+    for (const row of rows) {
+      row.alternative.replaceChildren();
+      if (row.video) row.result.textContent = '대기';
+    }
+    for (const [index, row] of rows.entries()) {
+      if (!row.video) continue;
+      row.result.textContent = '점검 중';
+      status.textContent = (index + 1) + ' / ' + rows.length + '편 재생 확인 중';
+      row.outcome = await test(row.video, row.clip);
+      if (signal.aborted) return;
+      row.result.textContent = outcomeLabel[row.outcome];
+    }
     status.textContent = rows.filter((row) => row.outcome === 'ok').length + ' / ' + rows.length + '편 재생 확인';
-    const launch = (replacement) => {
-      playbackCheckDialog.close();
-      beginClassroom(collection, trigger, replacement, false);
-    };
-    const launchFirst = button('첫 영상으로 교실 화면 열기', () => launch(), rows[0].outcome === 'ok' ? 'primary' : 'quiet');
-    const launchBackup = backup && rows[1]?.outcome === 'ok'
-      && button('대체 영상으로 교실 화면 열기', () => launch({ from: first.id, to: backup.id }),
-        rows[0].outcome === 'ok' ? 'quiet' : 'primary');
     begin.textContent = '다시 점검';
-    actions.append(launchFirst);
-    if (launchBackup) actions.append(launchBackup);
-    actions.append(begin);
-    (launchBackup && rows[0].outcome !== 'ok' ? launchBackup : launchFirst).focus({ preventScroll: true });
+    actions.replaceChildren(launch, begin);
+    setControlsDisabled(false);
+    renderAlternatives();
+    launch.focus({ preventScroll: true });
   }
 }
 
@@ -1369,7 +1544,8 @@ async function probeMutedPlayback(video, stage, signal) {
               const time = target.getCurrentTime();
               const tolerance = Math.max(4, video.duration * 0.025);
               if (target.getPlayerState() !== YT.PlayerState.PLAYING || (url.searchParams.get('v') ?? url.pathname.slice(1)) !== video.id
-                || Math.abs(target.getDuration() - video.duration) > tolerance || !Number.isFinite(time)) {
+                || Math.abs(target.getDuration() - video.duration) > tolerance || !Number.isFinite(time)
+                || time < (video.start ?? 0) - 1 || video.end !== null && time > video.end) {
                 firstTime = undefined;
                 return;
               }
@@ -1456,6 +1632,9 @@ async function playVideo(video, stage, message, alternatives, play) {
           if (connected()) notify('플레이어의 재생 버튼을 눌러 시작해 주세요.');
         },
         onStateChange: ({ data }) => {
+          if (connected() && (data === YT.PlayerState.PAUSED || data === YT.PlayerState.ENDED)) {
+            captureClassroomPosition();
+          }
           if (connected() && data === YT.PlayerState.PLAYING) {
             message.hidden = true;
             alternatives.hidden = true;
@@ -1513,6 +1692,7 @@ async function fetchPublishedRecords(source) {
     const response = await fetch(publishedCatalogRequestUrl(source), {
       cache: 'no-store',
       credentials: 'omit',
+      priority: 'low',
       signal: AbortSignal.timeout(8000),
     });
     if (!isCatalogResponseUrl(response.url)) throw new Error('unexpected catalog response URL');
@@ -1528,6 +1708,38 @@ async function fetchPublishedRecords(source) {
   } catch {
     return undefined;
   }
+}
+
+async function fetchCompactCatalog(signal) {
+  try {
+    const response = await fetch(new URL('./catalog-index.json', import.meta.url), {
+      cache: 'no-cache',
+      priority: 'high',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    });
+    if (!response.ok) return;
+    return decodeCatalogIndex(await response.json());
+  } catch {
+    return undefined;
+  }
+}
+
+async function fetchCatalogTip(video) {
+  const shard = new URL('./catalog-tips/' + video.tipRevision + '/' + catalogTipShard(video.id) + '.json', import.meta.url);
+  if (!catalogTipRequests.has(shard.href)) {
+    const request = fetch(shard, { signal: AbortSignal.timeout(8000) }).then(async (response) => {
+      if (!response.ok) throw new Error('catalog tips unavailable');
+      const { revision, entries } = await response.json();
+      if (revision !== video.tipRevision) throw new Error('catalog tips changed');
+      return new Map(entries);
+    }).catch(() => {
+      catalogTipRequests.delete(shard.href);
+      return undefined;
+    });
+    catalogTipRequests.set(shard.href, request);
+  }
+  const entries = await catalogTipRequests.get(shard.href);
+  return videosById.get(video.id)?.tip ?? entries?.get(video.id);
 }
 
 async function fetchBackupCatalog() {
@@ -1587,7 +1799,7 @@ function renderCatalogStatus() {
   const format = (value) => Number.isInteger(value) ? value.toLocaleString('ko') + '편' : '확인할 수 없음';
   const date = (value) => value ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium',
     timeStyle: 'short' }).format(value) : '확인할 수 없음';
-  const { publicCount, backupCount, backupTime, checkedAt, savedAt, online, current, classification,
+  const { publicCount, backupCount, backupTime, checkedAt, savedAt, online, current, classification, tipRevision,
     publicTypes, backupTypes, publicStages, backupStages, backupPending, backupFailed, cached } = catalogState;
   const lines = [['구글 시트 공개 목록', format(publicCount)], ['GitHub Pages 예비 목록', format(backupCount)],
     ['예비 목록 게시 시각', date(backupTime)], ['마지막 확인 시각', date(checkedAt)]];
@@ -1613,6 +1825,7 @@ function renderCatalogStatus() {
   const display = $('#catalog-display-status');
   display.textContent = loadState !== 'ready' ? ''
     : cached ? (catalogLoading ? '보관 목록 · 새 목록 확인 중' : '보관 목록 · 새 목록에 연결하지 못했습니다.')
+    : tipRevision ? (catalogLoading ? '우선 검색 목록 · 새 목록 확인 중' : '예비 목록 표시 중')
     : online === true ? (catalogLoading ? '새 목록 확인 중' : '')
     : online === false ? (catalogLoading ? '예비 목록 · 새 목록 확인 중' : '예비 목록 표시 중') : '';
   display.hidden = !display.textContent;
@@ -1749,14 +1962,15 @@ $('#add-to-collection').addEventListener('submit', (event) => {
 });
 
 function displayCatalog(records, nextState) {
-  const changed = records.length !== displayedRecords?.length || JSON.stringify(records) !== JSON.stringify(displayedRecords);
+  const changed = records !== displayedRecords && (Boolean(nextState.tipRevision) !== Boolean(catalogState.tipRevision)
+    || records.length !== displayedRecords?.length || JSON.stringify(records) !== JSON.stringify(displayedRecords));
   if (changed) {
     const prepared = records.map((video) => {
       const units = lessonUnits(video);
       const stages = lessonStages(video);
       const searchTitle = normalize(video.title);
       const searchUnit = normalize([video.unit, ...units.map(({ label }) => label)].filter(Boolean).join(' '));
-      return { ...video, months: occasionMonths(video), stages, types: videoTypes(video),
+      return { ...video, tipRevision: nextState.tipRevision, months: occasionMonths(video), stages, types: videoTypes(video),
         recommendations: recommendationStages(video, stages), playback: playbackGuide(video),
         units, searchTitle, searchUnit,
         search: [searchTitle, searchUnit, normalize([video.topic, video.channel, ...video.tags,
@@ -1782,6 +1996,8 @@ function displayCatalog(records, nextState) {
         .focus({ preventScroll: true });
     }
     if ($('#coverage').open) renderCoverage();
+    const newDetailTip = videosById.get(renderedVideo)?.tip;
+    if (newDetailTip != null) updateOpenTip?.(newDetailTip);
     if (oldDetailMissing && videosById.has(renderedVideo)) syncDetail(false, true);
   } else {
     catalogState = nextState;
@@ -1791,16 +2007,14 @@ function displayCatalog(records, nextState) {
 
 async function loadPublishedWithCache(source) {
   const request = fetchPublishedRecords(source);
-  if (loadState !== 'ready') {
+  if (loadState !== 'ready' || catalogState.tipRevision) {
     const saved = readSavedPublic(source);
     const first = await Promise.race([request.then((fresh) => ({ fresh })), saved.then((cached) => ({ cached }))]);
     if (first.fresh) return first.fresh;
     const snapshot = first.cached ?? await saved;
     if (snapshot) {
       displayCatalog(snapshot.records, { cached: true, savedAt: snapshot.savedAt });
-      // A shared video may have been added after this snapshot. Wait for the live result before showing it as missing.
-      const id = new URLSearchParams(location.search).get('video');
-      if (!id || videosById.has(id)) syncDetail();
+      syncDetail();
     }
   }
   return request;
@@ -1816,11 +2030,26 @@ async function loadCatalog() {
     if ($('#coverage').open) renderCoverage();
   }
   renderCatalogStatus();
+  const controller = new AbortController();
+  const compactRequest = loadState !== 'ready' ? fetchCompactCatalog(controller.signal).then((compact) => {
+    if (compact && loadState !== 'ready') {
+      try {
+        displayCatalog(compact.records, { tipRevision: compact.revision, source: compact.source,
+          online: catalogSource || compact.source ? false : undefined, backupCount: compact.records.length });
+        syncDetail();
+      } catch {
+        return undefined;
+      }
+    }
+    return compact;
+  }) : undefined;
   try {
-    let source = catalogSource;
+    let source = catalogSource || catalogState.source || (await compactRequest)?.source;
     let fresh = source ? await loadPublishedWithCache(source) : undefined;
     let backup;
-    if (!source || (!fresh && loadState !== 'ready')) {
+    if (!fresh && loadState !== 'ready') await compactRequest;
+    const sharedId = new URLSearchParams(location.search).get('video');
+    if (!fresh && (loadState !== 'ready' || (catalogState.tipRevision && sharedId && !videosById.has(sharedId)))) {
       backup = await fetchBackupCatalog().catch(() => undefined);
       if (!source && backup?.source) {
         source = backup.source;
@@ -1847,6 +2076,7 @@ async function loadCatalog() {
       catalogState = { cached: true, online: false, savedAt: catalogState.savedAt, checkedAt: new Date() };
     }
   } finally {
+    controller.abort();
     catalogLoading = false;
     renderCatalogStatus();
     if (loadState !== 'ready' && $('#coverage').open) renderCoverage();
@@ -1942,6 +2172,10 @@ $('#refresh-status').addEventListener('click', loadCatalog);
 $('#show-coverage').addEventListener('click', openCoverage);
 $('#coverage-filters').addEventListener('change', renderCoverage);
 detail.addEventListener('cancel', (event) => { event.preventDefault(); closeDetail(); });
+window.addEventListener('pagehide', captureClassroomPosition);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) captureClassroomPosition();
+});
 playbackCheckDialog.addEventListener('close', () => {
   if (playbackCheckDialog.open) return;
   const session = currentPlaybackCheck;

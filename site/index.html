@@ -110,7 +110,10 @@
       </div>
       <div id="quick-filters" class="quick-filters" role="group" aria-label="빠른 검색 조건" hidden></div>
       <section id="unit-recommendations" class="unit-recommendations" aria-labelledby="unit-recommendations-title" hidden>
-        <h3 id="unit-recommendations-title">단원 추천 영상</h3>
+        <div class="unit-recommendations-heading">
+          <h3 id="unit-recommendations-title">단원 추천 영상</h3>
+          <button id="save-unit-lesson" class="primary" type="button" hidden>한 차시로 담기</button>
+        </div>
         <ul id="unit-recommendation-items"></ul>
       </section>
       <div id="results" class="grid"></div>
@@ -142,7 +145,7 @@
   <dialog id="detail" aria-labelledby="video-title"><div id="detail-body"></div></dialog>
   <dialog id="playback-check" aria-labelledby="playback-check-title"><div class="detail-content">
     <div class="detail-top"><h2 id="playback-check-title">교실 재생 점검</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
-    <p class="detail-meta">현재 브라우저에서 소리 없이 본 영상의 재생을 확인합니다.</p>
+    <p class="detail-meta">현재 브라우저에서 꾸러미 순서대로 본 영상의 무음 재생을 확인합니다.</p>
     <ul id="playback-check-items" class="playback-check-items"></ul>
     <div id="playback-check-stage" class="player-stage" hidden></div>
     <p id="playback-check-status" role="status"></p>
