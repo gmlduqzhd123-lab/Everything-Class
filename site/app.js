@@ -1390,7 +1390,8 @@ function openPlaybackCheck(collection, trigger) {
   const session = { trigger, controller: new AbortController() };
   const { signal } = session.controller;
   currentPlaybackCheck = session;
-  const outcomeLabel = { ok: '재생 확인', error: '재생 불가', timeout: '확인 안 됨' };
+  const outcomeLabel = { ok: '재생 확인', error: '재생 불가', timeout: '본 영상 재생 미확인',
+    connection: '플레이어 연결 지연', duration: '영상 길이 확인 필요', blocked: '자동재생 차단' };
   const begin = button('음소거 점검 시작', run, 'primary');
   actions.replaceChildren(begin);
   playbackCheckDialog.showModal();
@@ -1491,76 +1492,142 @@ function makePlayerFrame(video, preview = false) {
   return frame;
 }
 
-async function probeMutedPlayback(video, stage, signal) {
-  let YT;
-  try {
-    YT = await loadPlayerApi();
-  } catch {
-    return 'timeout';
-  }
-  if (signal.aborted) return 'timeout';
+function probeMutedPlayback(video, stage, signal) {
+  if (signal.aborted) return Promise.resolve('timeout');
   return new Promise((resolve) => {
-    const frame = makePlayerFrame(video, true);
-    frame.tabIndex = -1;
-    stage.replaceChildren(frame);
+    const hint = $('#playback-check-hint');
+    const resume = $('#playback-check-continue');
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.intersectionRatio >= 0.51;
+      updateVisibility();
+    }, { threshold: 0.51 });
     let preview;
-    let sampleTimer;
-    let deadline;
+    let target;
+    let inView = false;
+    let active = false;
     let done = false;
-    let firstTime;
+    let blocked = false;
     let requested = false;
-    const finish = (outcome) => {
+    let durationMismatch = false;
+    let firstTime;
+    let lastTick = performance.now();
+    let remaining = 30_000;
+    const timer = setInterval(sample, 250);
+    function finish(outcome) {
       if (done) return;
       done = true;
-      clearTimeout(deadline);
-      clearInterval(sampleTimer);
+      clearInterval(timer);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', updateVisibility);
       signal.removeEventListener('abort', cancel);
+      resume.removeEventListener('click', continuePlayback);
+      resume.hidden = true;
+      hint.hidden = true;
       preview?.destroy?.();
       stage.replaceChildren();
       resolve(outcome);
-    };
+    }
+
+    function updateVisibility() {
+      if (done) return;
+      const visible = !document.hidden && inView;
+      if (active && !visible) {
+        if (requested) target?.pauseVideo();
+        firstTime = undefined;
+        requested = false;
+      }
+      if (active !== visible) lastTick = performance.now();
+      active = visible;
+      const message = document.hidden ? '점검을 이어가려면 이 탭을 열어 주세요.'
+        : !inView ? '점검 플레이어가 화면에 보이면 계속합니다.'
+        : blocked ? '브라우저에서 자동재생을 차단했습니다. 버튼을 눌러 음소거로 계속하세요.'
+        : target ? '광고나 로딩이 끝나면 본 영상의 무음 재생을 확인합니다.'
+        : 'YouTube 플레이어에 연결하고 있습니다.';
+      if (hint.textContent !== message) hint.textContent = message;
+      hint.hidden = false;
+      resume.hidden = !blocked;
+    }
+
+    function continuePlayback() {
+      if (done || !active || !target) return;
+      target.mute();
+      if (!target.isMuted()) return;
+      blocked = false;
+      remaining = 90_000;
+      requested = true;
+      target.playVideo();
+      updateVisibility();
+    }
+
+    function sample() {
+      if (done || !active) return;
+      const now = performance.now();
+      remaining -= now - lastTick;
+      lastTick = now;
+      if (remaining <= 0) {
+        finish(!target ? 'connection' : blocked ? 'blocked' : durationMismatch ? 'duration' : 'timeout');
+        return;
+      }
+      if (!target || blocked) return;
+      if (!target.isMuted()) {
+        if (requested) target.pauseVideo();
+        target.mute();
+        requested = false;
+        firstTime = undefined;
+        return;
+      }
+      if (!requested) {
+        requested = true;
+        target.playVideo();
+        return;
+      }
+      const url = new URL(target.getVideoUrl() || location.href, location.href);
+      const time = target.getCurrentTime();
+      const playingTarget = target.getPlayerState() === window.YT.PlayerState.PLAYING
+        && (url.searchParams.get('v') ?? url.pathname.slice(1)) === video.id;
+      const duration = target.getDuration();
+      durationMismatch = playingTarget && duration > 0 && Math.abs(duration - video.duration) > Math.max(4, video.duration * 0.025);
+      if (!playingTarget || !Number.isFinite(duration) || duration <= 0 || durationMismatch || !Number.isFinite(time)
+        || time < (video.start ?? 0) - 1 || video.end !== null && time > video.end) {
+        firstTime = undefined;
+        return;
+      }
+      if (firstTime === undefined || time < firstTime) firstTime = time;
+      if (time - firstTime >= 0.45) finish('ok');
+    }
+
     const cancel = () => finish('timeout');
     signal.addEventListener('abort', cancel, { once: true });
-    deadline = setTimeout(cancel, 22000);
-    try {
+    document.addEventListener('visibilitychange', updateVisibility);
+    resume.addEventListener('click', continuePlayback);
+    updateVisibility();
+    observer.observe(stage);
+    stage.scrollIntoView({ block: 'center', behavior: 'instant' });
+    loadPlayerApi().then((YT) => {
+      if (done) return;
+      const frame = makePlayerFrame(video, true);
+      frame.tabIndex = -1;
+      stage.replaceChildren(frame);
       preview = new YT.Player(frame, {
         events: {
-          onReady: ({ target }) => {
+          onReady: (event) => {
             if (done) return;
+            target = event.target;
             target.mute();
-            sampleTimer = setInterval(() => {
-              if (!target.isMuted()) {
-                if (requested) target.pauseVideo();
-                target.mute();
-                requested = false;
-                firstTime = undefined;
-                return;
-              }
-              if (!requested) {
-                requested = true;
-                target.playVideo();
-                return;
-              }
-              const url = new URL(target.getVideoUrl() || location.href, location.href);
-              const time = target.getCurrentTime();
-              const tolerance = Math.max(4, video.duration * 0.025);
-              if (target.getPlayerState() !== YT.PlayerState.PLAYING || (url.searchParams.get('v') ?? url.pathname.slice(1)) !== video.id
-                || Math.abs(target.getDuration() - video.duration) > tolerance || !Number.isFinite(time)
-                || time < (video.start ?? 0) - 1 || video.end !== null && time > video.end) {
-                firstTime = undefined;
-                return;
-              }
-              if (firstTime === undefined || time < firstTime) firstTime = time;
-              if (time - firstTime >= 0.45) finish('ok');
-            }, 250);
+            remaining = 90_000;
+            lastTick = performance.now();
+            updateVisibility();
           },
           onError: () => finish('error'),
-          onAutoplayBlocked: cancel,
+          onAutoplayBlocked: () => {
+            if (done) return;
+            blocked = true;
+            requested = false;
+            updateVisibility();
+          },
         },
       });
-    } catch {
-      finish('timeout');
-    }
+    }).catch(() => finish('connection'));
   });
 }
 

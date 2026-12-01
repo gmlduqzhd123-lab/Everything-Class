@@ -146,9 +146,11 @@
   <dialog id="playback-check" aria-labelledby="playback-check-title"><div class="detail-content">
     <div class="detail-top"><h2 id="playback-check-title">교실 재생 점검</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
     <p class="detail-meta">현재 브라우저에서 꾸러미 순서대로 본 영상의 무음 재생을 확인합니다.</p>
-    <ul id="playback-check-items" class="playback-check-items"></ul>
-    <div id="playback-check-stage" class="player-stage" hidden></div>
     <p id="playback-check-status" role="status"></p>
+    <p id="playback-check-hint" class="detail-meta" role="status" hidden></p>
+    <button id="playback-check-continue" type="button" hidden>음소거 재생 계속</button>
+    <div id="playback-check-stage" class="player-stage" hidden></div>
+    <ul id="playback-check-items" class="playback-check-items"></ul>
     <div id="playback-check-actions" class="detail-actions"></div>
   </div></dialog>
   <dialog id="collection-picker" aria-labelledby="collection-picker-title">

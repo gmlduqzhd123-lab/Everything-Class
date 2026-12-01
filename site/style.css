@@ -142,6 +142,7 @@ body:has(dialog[open]){overflow:hidden}
 .playback-check-alternative{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .playback-check-alternative:empty{display:none}
 #playback-check-stage[hidden]{display:none}
+#playback-check-stage{width:min(100%,max(240px,75dvh));margin-inline:auto}
 #playback-check-status{min-height:1.35em}
 .recommendation-question{margin:0;font-size:.9em;line-height:1.55;overflow-wrap:anywhere}
 .detail-tip{margin-block:14px;padding:12px 14px;border-radius:10px;background:#f2efff;color:#352468}
