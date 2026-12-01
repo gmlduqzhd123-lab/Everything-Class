@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { curriculum, grades } from '../site/curriculum.js';
-import { parseCatalog, publishedCatalogUrl } from '../site/catalog.js';
+import { catalogSizeWarningBytes, maxCatalogBytes, parseCatalog, publishedCatalogUrl } from '../site/catalog.js';
 
 const input = process.env.CATALOG_FILE || new URL('../catalog/videos.csv', import.meta.url);
 const staging = new URL('../dist/', import.meta.url);
-const records = parseCatalog(await readFile(input, 'utf8'));
+const csv = await readFile(input);
+const records = parseCatalog(csv.toString('utf8'));
 const publicUrl = process.env.PUBLIC_CATALOG_CSV_URL;
 const catalogSource = publicUrl ? publishedCatalogUrl(publicUrl).href : undefined;
 
@@ -54,3 +55,6 @@ await writeFile(new URL('catalog-status.csv', staging), 'count,builtAt\n' + reco
 await writeFile(new URL('revision.txt', staging), revision.update(catalog).digest('hex') + '\n');
 console.log('영상 ' + records.length + '건 · 학년–분류 ' + covered.size + '/' + expected.length + '개 조합');
 if (missing.length) console.warn('자료가 없는 학년–분류 ' + missing.join(', '));
+if (csv.byteLength >= catalogSizeWarningBytes) {
+  console.warn('공개 CSV 크기 ' + csv.byteLength + '바이트 / 제한 ' + maxCatalogBytes + '바이트');
+}

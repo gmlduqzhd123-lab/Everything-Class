@@ -1,6 +1,7 @@
 import { curriculum, occasionSubject } from './curriculum.js';
 
-const maxCatalogBytes = 8_000_000;
+export const maxCatalogBytes = 8_000_000;
+export const catalogSizeWarningBytes = maxCatalogBytes * 0.8;
 export const lessonStageNames = ['도입', '개념 설명', '활동', '정리'];
 export const videoTypeNames = ['설명형', '실험·시범', '애니메이션', '현장·사례', '동요·율동', '문제 풀이'];
 
@@ -17,7 +18,7 @@ export function videoTypes(video) {
   return taggedCategories(video, '유형:', videoTypeNames);
 }
 
-export const recommendedStages = ['도입', '정리'];
+export const recommendedStages = lessonStageNames;
 
 export function recommendationStages(video, stages = lessonStages(video)) {
   return taggedCategories(video, '추천:', recommendedStages).filter((stage) => stages.includes(stage));
@@ -31,13 +32,13 @@ export function playbackGuide(video) {
   return { status, checkedOn, alternativeId };
 }
 
-const headers = [
+export const catalogHeaders = [
   '유튜브 링크', '표시 제목', '채널명', '영상 길이(초)', '학년·교과',
   '수업 주제', '수업 활용 팁', '마지막 확인일', '학기', '단원',
   '검색 태그', '시작(초)', '종료(초)',
 ];
 
-function parseCsv(source) {
+export function parseCatalogCsvRows(source) {
   const input = source.replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
@@ -144,8 +145,8 @@ export function lessonUnits(video) {
 }
 
 function parseRow(cells) {
-  if (cells.length !== headers.length) throw new Error('표 열 수가 공개목록의 헤더와 다릅니다.');
-  for (const [index, header] of headers.slice(0, 8).entries()) {
+  if (cells.length !== catalogHeaders.length) throw new Error('표 열 수가 공개목록의 헤더와 다릅니다.');
+  for (const [index, header] of catalogHeaders.slice(0, 8).entries()) {
     if (!cells[index]) throw new Error(header + ' 항목을 입력하세요.');
   }
 
@@ -174,9 +175,9 @@ function parseRow(cells) {
   return video;
 }
 
-export function parseCatalog(source) {
-  const [columns, ...rows] = parseCsv(source);
-  if (JSON.stringify(columns) !== JSON.stringify(headers)) {
+export function parseCatalog(source, onRecord) {
+  const [columns, ...rows] = parseCatalogCsvRows(source);
+  if (JSON.stringify(columns) !== JSON.stringify(catalogHeaders)) {
     throw new Error('영상 목록의 열 제목과 순서를 공개목록 원본과 같게 유지해 주세요.');
   }
 
@@ -191,6 +192,7 @@ export function parseCatalog(source) {
       if (ids.has(video.id)) throw new Error('동일한 영상이 ' + ids.get(video.id) + '번째 레코드에 있습니다.');
       ids.set(video.id, recordNumber);
       records.push(video);
+      onRecord?.(video, recordNumber);
     } catch (error) {
       errors.push('CSV ' + recordNumber + '번째 레코드 — ' + error.message);
     }

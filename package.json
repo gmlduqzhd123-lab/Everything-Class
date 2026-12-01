@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "audit:catalog": "node scripts/audit-catalog.mjs",
     "build": "node scripts/build.mjs",
     "preview": "node scripts/preview.mjs"
   }

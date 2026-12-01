@@ -100,6 +100,7 @@
         <div class="results-heading">
           <h2 id="library-title" tabindex="-1">전체 영상</h2>
           <p id="results-count" role="status">영상 목록을 불러오는 중입니다.</p>
+          <p id="catalog-display-status" role="status" hidden></p>
         </div>
         <div id="list-actions" class="list-actions">
           <label class="sr-only" for="order">영상 정렬</label>
@@ -139,6 +140,14 @@
     <div id="coverage-results"></div>
   </div></dialog>
   <dialog id="detail" aria-labelledby="video-title"><div id="detail-body"></div></dialog>
+  <dialog id="playback-check" aria-labelledby="playback-check-title"><div class="detail-content">
+    <div class="detail-top"><h2 id="playback-check-title">교실 재생 점검</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
+    <p class="detail-meta">현재 브라우저에서 소리 없이 본 영상의 재생을 확인합니다.</p>
+    <ul id="playback-check-items" class="playback-check-items"></ul>
+    <div id="playback-check-stage" class="player-stage" hidden></div>
+    <p id="playback-check-status" role="status"></p>
+    <div id="playback-check-actions" class="detail-actions"></div>
+  </div></dialog>
   <dialog id="collection-picker" aria-labelledby="collection-picker-title">
     <form id="add-to-collection" class="detail-content">
       <div class="detail-top"><h2 id="collection-picker-title">수업 꾸러미에 넣기</h2><button class="quiet" type="button" id="close-collection-picker">닫기</button></div>
@@ -149,6 +158,7 @@
       <div class="detail-actions"><button type="submit" class="primary">꾸러미에 넣기</button></div>
     </form>
   </dialog>
+  <dialog id="lesson-bundle-editor" aria-labelledby="lesson-bundle-title"></dialog>
   <div id="toast" class="toast" hidden><span id="toast-message" role="status"></span></div>
   <template id="card-template">
     <article class="card">

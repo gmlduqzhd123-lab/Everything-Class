@@ -135,6 +135,12 @@ body:has(dialog[open]){overflow:hidden}
 .player-poster{cursor:pointer;padding:0}
 .player-poster .play{width:60px;height:60px}
 .player-stage>p{padding:15px;text-align:center}
+.playback-check-items{list-style:none;padding:0;margin:14px 0;display:grid;gap:8px}
+.playback-check-items li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.playback-check-items small{display:block;margin-top:4px;overflow-wrap:anywhere}
+#playback-check-stage[hidden]{display:none}
+#playback-check-status{min-height:1.35em}
+.recommendation-question{margin:0;font-size:.9em;line-height:1.55;overflow-wrap:anywhere}
 .detail-tip{margin-block:14px;padding:12px 14px;border-radius:10px;background:#f2efff;color:#352468}
 .detail-tip p{margin-top:3px}
 .detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
@@ -174,6 +180,21 @@ body:has(dialog[open]){overflow:hidden}
 .collection-video small,.collection-playback span{color:var(--muted);font-size:13px}
 .collection-order{margin-left:10px}
 .collection-order .quiet{min-height:34px;padding:3px 8px}
+.collection-stage-controls{margin-top:12px}
+.collection-stage-controls strong{margin-right:auto;font-size:14px}
+.collection-stage-controls button{min-height:44px}
+.lesson-bundle-form{display:grid;gap:12px;margin-top:14px}
+.lesson-bundle-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.lesson-bundle-form label{display:grid;gap:5px;font-size:14px;font-weight:700;min-width:0}
+.lesson-bundle-form input,.lesson-bundle-form textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+.lesson-bundle-form textarea{resize:vertical}
+.lesson-bundle-form textarea:focus-visible{outline:3px solid #8a73ed;outline-offset:3px}
+.lesson-bundle-form .detail-meta{margin-top:0}
+.lesson-bundle-form .primary{justify-self:start}
+.lesson-bundle-error{color:#733b29;font-size:14px}
+.lesson-bundle-error:empty{display:none}
+.lesson-bundle-prompt{font-size:14px;color:#403076;white-space:pre-line;overflow-wrap:anywhere}
+.detail-content>.lesson-bundle-prompt{margin-top:10px;padding:10px 12px;background:#f2efff;border-radius:8px}
 .quiet:disabled{opacity:.55;cursor:default}
 .coverage-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .coverage-list{list-style:none;padding:0;margin:10px 0;display:grid;gap:7px}
