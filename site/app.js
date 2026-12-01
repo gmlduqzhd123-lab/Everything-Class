@@ -2184,15 +2184,26 @@ toggleAdvanced.addEventListener('click', () => {
 });
 syncAdvancedFilters();
 
-search.addEventListener('submit', (event) => {
-  event.preventDefault();
-  leaveSharedCollection();
-  view = 'browse';
-  applyFilters(interpretSearch(query.value, getFilters()));
-  changeFilters();
+function focusSearchResults() {
   if (results.getBoundingClientRect().top >= innerHeight) libraryTitle.scrollIntoView({ block: 'start' });
   libraryTitle.focus({ preventScroll: true });
+}
+
+function searchVideos(value, selectedFilters) {
+  leaveSharedCollection();
+  view = 'browse';
+  applyFilters(interpretSearch(value, selectedFilters));
+  changeFilters();
+  focusSearchResults();
+}
+
+search.addEventListener('submit', (event) => {
+  event.preventDefault();
+  searchVideos(query.value, getFilters());
 });
+for (const example of document.querySelectorAll('[data-search-example]')) {
+  example.addEventListener('click', () => searchVideos(example.textContent, {}));
+}
 query.addEventListener('input', () => {
   if (!query.value && searchText && view === 'browse') {
     searchText = '';
@@ -2235,7 +2246,7 @@ $('#current-occasion').addEventListener('click', (event) => {
   view = 'browse';
   applyFilters({ grade: getFilters().grade, subject: occasionSubject, month: currentMonth });
   changeFilters();
-  libraryTitle.focus({ preventScroll: true });
+  focusSearchResults();
 });
 $('#more').addEventListener('click', () => {
   const firstNew = visible;

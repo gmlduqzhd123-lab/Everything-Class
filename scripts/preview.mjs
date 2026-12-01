@@ -19,6 +19,7 @@ const types = {
   'manifest.webmanifest': 'application/manifest+json; charset=utf-8',
   'sw.js': 'text/javascript; charset=utf-8',
   'qr.svg': 'image/svg+xml',
+  'classroom-studio.webp': 'image/webp',
   'icons/icon-192.png': 'image/png',
   'icons/favicon-32.png': 'image/png',
   'revision.txt': 'text/plain; charset=utf-8',

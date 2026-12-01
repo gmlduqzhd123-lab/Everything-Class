@@ -45,13 +45,14 @@ for (const name of ['index.html', 'style.css', ...moduleNames]) {
   revision.update(name + '\0').update(asset).update('\0');
 }
 // 엽쌤 앱 공통 파일(앱 설치·QR·공유 그림·아이콘·서비스 워커)
-const sharedFiles = ['ys-install.js', 'ys-qr.js', 'qr.svg', 'og-image.jpg', 'manifest.webmanifest', 'sw.js', 'textbook-units.json',
+const sharedFiles = ['ys-install.js', 'ys-qr.js', 'qr.svg', 'og-image.jpg', 'classroom-studio.webp', 'manifest.webmanifest', 'sw.js', 'textbook-units.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 await mkdir(new URL('icons/', staging), { recursive: true });
 for (const name of sharedFiles) {
   let asset = await readFile(new URL('../site/' + name, import.meta.url));
   if (name === 'sw.js') {
-    const offlineAssets = ['./style.css?v=' + styleVersion, ...moduleNames.map((module) => './' + module + '?v=' + moduleVersion)];
+    const offlineAssets = ['./classroom-studio.webp', './style.css?v=' + styleVersion,
+      ...moduleNames.map((module) => './' + module + '?v=' + moduleVersion)];
     asset = asset.toString('utf8').replace('const ASSETS = [];', 'const ASSETS = ' + JSON.stringify(offlineAssets) + ';');
   }
   await writeFile(new URL(name, staging), asset);
