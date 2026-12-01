@@ -1390,8 +1390,8 @@ function openPlaybackCheck(collection, trigger) {
   const session = { trigger, controller: new AbortController() };
   const { signal } = session.controller;
   currentPlaybackCheck = session;
-  const outcomeLabel = { ok: '재생 확인', error: '재생 불가', timeout: '본 영상 재생 미확인',
-    connection: '플레이어 연결 지연', duration: '영상 길이 확인 필요', blocked: '자동재생 차단' };
+  const outcomeLabel = { ok: '재생 확인', error: '재생 불가', skipped: '점검 건너뜀',
+    connection: '플레이어 연결 지연' };
   const begin = button('음소거 점검 시작', run, 'primary');
   actions.replaceChildren(begin);
   playbackCheckDialog.showModal();
@@ -1493,10 +1493,11 @@ function makePlayerFrame(video, preview = false) {
 }
 
 function probeMutedPlayback(video, stage, signal) {
-  if (signal.aborted) return Promise.resolve('timeout');
+  if (signal.aborted) return Promise.resolve('skipped');
   return new Promise((resolve) => {
     const hint = $('#playback-check-hint');
     const resume = $('#playback-check-continue');
+    const skip = $('#playback-check-skip');
     const observer = new IntersectionObserver(([entry]) => {
       inView = entry.intersectionRatio >= 0.51;
       updateVisibility();
@@ -1508,7 +1509,6 @@ function probeMutedPlayback(video, stage, signal) {
     let done = false;
     let blocked = false;
     let requested = false;
-    let durationMismatch = false;
     let firstTime;
     let lastTick = performance.now();
     let remaining = 30_000;
@@ -1521,6 +1521,8 @@ function probeMutedPlayback(video, stage, signal) {
       document.removeEventListener('visibilitychange', updateVisibility);
       signal.removeEventListener('abort', cancel);
       resume.removeEventListener('click', continuePlayback);
+      skip.removeEventListener('click', cancel);
+      skip.hidden = true;
       resume.hidden = true;
       hint.hidden = true;
       preview?.destroy?.();
@@ -1541,7 +1543,8 @@ function probeMutedPlayback(video, stage, signal) {
       const message = document.hidden ? '점검을 이어가려면 이 탭을 열어 주세요.'
         : !inView ? '점검 플레이어가 화면에 보이면 계속합니다.'
         : blocked ? '브라우저에서 자동재생을 차단했습니다. 버튼을 눌러 음소거로 계속하세요.'
-        : target ? '광고나 로딩이 끝나면 본 영상의 무음 재생을 확인합니다.'
+        : target && remaining <= 0 ? '아직 본 영상의 재생을 확인하지 못했습니다. 계속 기다리거나 현재 영상 점검을 건너뛸 수 있습니다.'
+        : target ? '본 영상의 무음 재생을 기다립니다. 광고에 건너뛰기 버튼이 보이면 누를 수 있습니다.'
         : 'YouTube 플레이어에 연결하고 있습니다.';
       if (hint.textContent !== message) hint.textContent = message;
       hint.hidden = false;
@@ -1562,11 +1565,14 @@ function probeMutedPlayback(video, stage, signal) {
     function sample() {
       if (done || !active) return;
       const now = performance.now();
-      remaining -= now - lastTick;
+      const previousRemaining = remaining;
+      remaining = Math.max(0, remaining - (now - lastTick));
       lastTick = now;
-      if (remaining <= 0) {
-        finish(!target ? 'connection' : blocked ? 'blocked' : durationMismatch ? 'duration' : 'timeout');
-        return;
+      if (previousRemaining > 0 && remaining === 0) {
+        if (!target) return finish('connection');
+        // The API does not expose preroll length. Keep the same player alive until
+        // the lesson advances, YouTube reports an error or the teacher skips it.
+        updateVisibility();
       }
       if (!target || blocked) return;
       if (!target.isMuted()) {
@@ -1586,7 +1592,7 @@ function probeMutedPlayback(video, stage, signal) {
       const playingTarget = target.getPlayerState() === window.YT.PlayerState.PLAYING
         && (url.searchParams.get('v') ?? url.pathname.slice(1)) === video.id;
       const duration = target.getDuration();
-      durationMismatch = playingTarget && duration > 0 && Math.abs(duration - video.duration) > Math.max(4, video.duration * 0.025);
+      const durationMismatch = Math.abs(duration - video.duration) > Math.max(4, video.duration * 0.025);
       if (!playingTarget || !Number.isFinite(duration) || duration <= 0 || durationMismatch || !Number.isFinite(time)
         || time < (video.start ?? 0) - 1 || video.end !== null && time > video.end) {
         firstTime = undefined;
@@ -1596,10 +1602,12 @@ function probeMutedPlayback(video, stage, signal) {
       if (time - firstTime >= 0.45) finish('ok');
     }
 
-    const cancel = () => finish('timeout');
+    const cancel = () => finish('skipped');
     signal.addEventListener('abort', cancel, { once: true });
     document.addEventListener('visibilitychange', updateVisibility);
     resume.addEventListener('click', continuePlayback);
+    skip.addEventListener('click', cancel);
+    skip.hidden = false;
     updateVisibility();
     observer.observe(stage);
     stage.scrollIntoView({ block: 'center', behavior: 'instant' });
