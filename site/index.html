@@ -138,21 +138,23 @@
     </section>
   </main>
   <footer class="footer"><div class="wrap"><strong>초등 수업 대백과</strong><p>영상은 각 YouTube 채널에서 제공하며, 재생을 누르면 YouTube 플레이어가 로드됩니다.</p><p class="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a> · <button type="button" class="text-button" id="show-status">목록 갱신 상태</button></p><p><a href="https://unsplash.com/photos/sunlight-streams-into-an-empty-classroom-with-desks-RTFX0TQHXko">교실 사진 · Jun Ren / Unsplash</a></p></div></footer>
-  <dialog id="catalog-status" aria-labelledby="status-title"><div class="detail-content">
+  <dialog id="catalog-status" class="studio-dialog" aria-labelledby="status-title"><div class="detail-content">
     <div class="detail-top"><h2 id="status-title">목록 갱신 상태</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
-    <p id="status-summary" role="status"></p>
+    <div class="status-overview">
+      <p id="status-summary" role="status"></p>
+      <button type="button" id="refresh-status" class="primary">다시 확인</button>
+    </div>
     <dl id="status-values" class="status-values"></dl>
-    <button type="button" id="refresh-status" class="quiet">다시 확인</button>
   </div></dialog>
-  <dialog id="coverage" aria-labelledby="coverage-title"><div class="detail-content">
+  <dialog id="coverage" class="studio-dialog" aria-labelledby="coverage-title"><div class="detail-content">
     <div class="detail-top"><h2 id="coverage-title">단원별 자료 현황</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
     <div id="coverage-filters" class="coverage-filters">
       <div class="select-field"><label for="coverage-grade">학년</label><select id="coverage-grade"><option value="">전체 학년</option></select></div>
       <div class="select-field"><label for="coverage-subject">교과</label><select id="coverage-subject"><option value="">전체 교과</option></select></div>
       <div class="select-field"><label for="coverage-term">학기</label><select id="coverage-term"><option value="">전체 학기</option><option value="1">1학기</option><option value="2">2학기</option></select></div>
       <div class="select-field"><label for="coverage-mode">자료 상태</label><select id="coverage-mode">
-        <option value="sparse">3편 이하</option><option value="missing">등록 영상 없음</option>
-        <option value="intro">도입 영상 없음</option><option value="review">재확인 필요</option><option value="">전체 단원</option>
+        <option value="">전체 단원</option><option value="sparse">3편 이하</option><option value="missing">등록 영상 없음</option>
+        <option value="intro">도입 영상 없음</option><option value="review">재확인 필요</option>
       </select></div>
     </div>
     <p id="coverage-summary" class="detail-meta" role="status"></p>

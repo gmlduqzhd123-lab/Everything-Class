@@ -1888,13 +1888,14 @@ function renderCatalogStatus() {
     timeStyle: 'short' }).format(value) : '확인할 수 없음';
   const { publicCount, backupCount, backupTime, checkedAt, savedAt, online, current, classification, tipRevision,
     publicTypes, backupTypes, publicStages, backupStages, backupPending, backupFailed, cached } = catalogState;
-  const lines = [['구글 시트 공개 목록', format(publicCount)], ['GitHub Pages 예비 목록', format(backupCount)],
+  const lines = [['구글 시트 공개 목록', format(publicCount), 'status-count'], ['GitHub Pages 예비 목록', format(backupCount), 'status-count'],
     ['예비 목록 게시 시각', date(backupTime)], ['마지막 확인 시각', date(checkedAt)]];
   if (cached) lines.push(['이 기기의 보관 목록', format(displayedRecords?.length)], ['보관 목록 확인 시각', date(savedAt)]);
   if (managementCounts) {
     const [managed, approved] = managementCounts;
-    lines.unshift(['관리 시트 전체·공개 승인', format(managed) + ' · ' + format(approved)]);
-    if (online) lines.splice(2, 0, ['공개 승인과 웹 목록', approved === publicCount ? '건수 일치' : '갱신 대기']);
+    const management = [['관리 시트 전체·공개 승인', format(managed) + ' · ' + format(approved)]];
+    if (online) management.push(['공개 승인과 웹 목록', approved === publicCount ? '건수 일치' : '갱신 대기']);
+    lines.splice(2, 0, ...management);
   }
   if (loadState === 'ready') {
     const pair = (a, b) => format(a) + ' / ' + format(b);
@@ -1908,7 +1909,12 @@ function renderCatalogStatus() {
       lines.push(['한 목록에만 있음 (공개 / 예비)', format(classification.publishedOnly) + ' / ' + format(classification.backupOnly)]);
     }
   }
-  output.replaceChildren(...lines.flatMap(([label, value]) => [element('dt', label), element('dd', value)]));
+  output.replaceChildren(...lines.map(([label, value, style]) => {
+    const entry = element('div', '', 'status-entry');
+    if (style) entry.classList.add(style);
+    entry.append(element('dt', label), element('dd', value));
+    return entry;
+  }));
   const display = $('#catalog-display-status');
   display.textContent = loadState !== 'ready' ? ''
     : cached ? (catalogLoading ? '보관 목록 · 새 목록 확인 중' : '보관 목록 · 새 목록에 연결하지 못했습니다.')
@@ -1916,7 +1922,8 @@ function renderCatalogStatus() {
     : online === true ? (catalogLoading ? '새 목록 확인 중' : '')
     : online === false ? (catalogLoading ? '예비 목록 · 새 목록 확인 중' : '예비 목록 표시 중') : '';
   display.hidden = !display.textContent;
-  $('#status-summary').textContent = loadState === 'loading' ? '목록을 확인하는 중입니다.'
+  const summary = $('#status-summary');
+  summary.textContent = loadState === 'loading' ? '목록을 확인하는 중입니다.'
     : loadState === 'error' ? '영상 목록을 불러오지 못했습니다.'
     : catalogLoading ? (cached ? '보관 목록으로 검색할 수 있습니다. 새 목록을 확인하는 중입니다.'
       : '현재 목록을 표시하며 새 목록을 확인하는 중입니다.')
@@ -1928,6 +1935,8 @@ function renderCatalogStatus() {
     : current ? '공개 목록과 예비 목록이 일치합니다.'
     : classification?.differences ? '공개 목록을 표시합니다. 예비 목록의 영상 유형 또는 수업 단계가 다릅니다.'
     : '공개 목록을 표시합니다. 예비 목록은 다음 배포 때 갱신됩니다.';
+  const needsAttention = loadState === 'error' || (!catalogLoading && (cached || online === false || backupFailed));
+  summary.dataset.state = needsAttention ? 'notice' : !catalogLoading && !backupPending && current ? 'match' : '';
   $('#refresh-status').disabled = catalogLoading;
   if ($('#coverage').open) updateCoverageSource();
 }
@@ -1989,9 +1998,15 @@ function renderCoverage() {
   const list = element('ul', '', 'coverage-list');
   const draw = (start = 0) => matches.slice(start, start + 30).forEach((unit) => {
     const row = element('li');
-    const text = element('div');
-    text.append(element('strong', unit.label), element('p', unit.grade + '학년 · ' + unit.subject + ' · ' + unit.term + '학기', 'coverage-meta'),
-      element('p', '전체 ' + unit.count + '편 · 도입 ' + unit.introduction + '편 · 재확인 ' + unit.review + '편', 'coverage-meta'));
+    const text = element('div', '', 'coverage-unit');
+    const metrics = element('dl', '', 'coverage-metrics');
+    for (const [label, count] of [['전체', unit.count], ['도입', unit.introduction], ['재확인', unit.review]]) {
+      const metric = element('div');
+      metric.append(element('dt', label), element('dd', count.toLocaleString('ko') + '편'));
+      metrics.append(metric);
+    }
+    text.append(element('p', unit.grade + '학년 · ' + unit.subject + ' · ' + unit.term + '학기', 'coverage-meta'),
+      element('strong', unit.label), metrics);
     row.append(text);
     if (unit.count) {
       const open = button('영상 보기', () => {
@@ -2002,7 +2017,7 @@ function renderCoverage() {
           unit: unitLabel({ term: unit.term, label: unit.filterLabel }) });
         changeFilters();
         libraryTitle.focus();
-      });
+      }, 'quiet coverage-open');
       open.setAttribute('aria-label', unit.label + ' 영상 보기');
       row.append(open);
     }
@@ -2010,7 +2025,7 @@ function renderCoverage() {
   });
   output.replaceChildren();
   if (!matches.length) {
-    output.append(element('p', '조건에 해당하는 단원이 없습니다.', 'detail-meta'));
+    output.append(element('p', '조건에 해당하는 단원이 없습니다.', 'coverage-empty'));
     return;
   }
   draw();
@@ -2023,7 +2038,7 @@ function renderCoverage() {
       const next = list.children[start];
       next.tabIndex = -1;
       next.focus();
-    });
+    }, 'quiet coverage-more');
     output.append(more);
   }
 }
