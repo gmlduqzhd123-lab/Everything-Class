@@ -183,7 +183,15 @@
   <template id="card-template">
     <article class="card">
       <a class="card-image"><img loading="lazy" decoding="async" alt=""><span class="play" aria-hidden="true"></span><span class="duration"></span></a>
-      <div class="card-body"><div class="badges"></div><h3><a class="card-title"></a></h3><p class="card-topic"></p><div class="card-actions"><p class="card-channel"></p><div class="card-buttons"><button type="button" class="quiet save-video">저장</button></div></div></div>
+      <div class="card-body">
+        <h3><a class="card-title"></a></h3>
+        <div class="badges"></div>
+        <p class="card-topic"></p>
+      </div>
+      <div class="card-actions">
+        <p class="card-channel"></p>
+        <div class="card-buttons"><button type="button" class="quiet save-video">저장</button></div>
+      </div>
     </article>
   </template>
   <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));</script>
