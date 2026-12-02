@@ -21,17 +21,17 @@ const catalogRevision = createHash('sha256').update(catalog).digest('hex').slice
 const { index, tips } = encodeCatalogIndex(records, catalogRevision, catalogSource);
 const catalogIndex = JSON.stringify(index) + '\n';
 const revision = createHash('sha256');
-const moduleNames = ['app.js', 'curriculum.js', 'catalog.js', 'catalog-index.js', 'collections.js', 'lesson-tools.js'];
-const modules = new Map(await Promise.all(moduleNames.map(async (name) => [
+const scripts = ['app.js', 'curriculum.js', 'catalog.js', 'catalog-index.js', 'collections.js', 'lesson-tools.js', 'ys-install.js', 'ys-qr.js'];
+const modules = new Map(await Promise.all(scripts.map(async (name) => [
   name, await readFile(new URL('../site/' + name, import.meta.url), 'utf8'),
 ])));
 const moduleVersion = createHash('sha256').update(JSON.stringify([...modules])).digest('hex').slice(0, 12);
 const style = await readFile(new URL('../site/style.css', import.meta.url));
 const styleVersion = createHash('sha256').update(style).digest('hex').slice(0, 12);
-for (const name of ['index.html', 'style.css', ...moduleNames]) {
+for (const name of ['index.html', 'style.css', ...scripts]) {
   let asset = name === 'style.css' ? style : modules.get(name) ?? await readFile(new URL('../site/' + name, import.meta.url));
   if (name === 'index.html') {
-    asset = asset.toString('utf8').replace('src="./app.js"', 'src="./app.js?v=' + moduleVersion + '"')
+    asset = asset.toString('utf8').replace(/src="\.\/(app|ys-install|ys-qr)\.js"/g, 'src="./$1.js?v=' + moduleVersion + '"')
       .replace('href="./style.css"', 'href="./style.css?v=' + styleVersion + '"');
     if (catalogSource) {
       const escaped = catalogSource.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
@@ -45,14 +45,14 @@ for (const name of ['index.html', 'style.css', ...moduleNames]) {
   revision.update(name + '\0').update(asset).update('\0');
 }
 // 엽쌤 앱 공통 파일(앱 설치·QR·공유 그림·아이콘·서비스 워커)
-const sharedFiles = ['ys-install.js', 'ys-qr.js', 'qr.svg', 'og-image.jpg', 'classroom-studio.webp', 'manifest.webmanifest', 'sw.js', 'textbook-units.json',
+const sharedFiles = ['qr.svg', 'og-image.jpg', 'classroom-studio.webp', 'manifest.webmanifest', 'sw.js', 'textbook-units.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 await mkdir(new URL('icons/', staging), { recursive: true });
 for (const name of sharedFiles) {
   let asset = await readFile(new URL('../site/' + name, import.meta.url));
   if (name === 'sw.js') {
     const offlineAssets = ['./classroom-studio.webp', './style.css?v=' + styleVersion,
-      ...moduleNames.map((module) => './' + module + '?v=' + moduleVersion)];
+      ...scripts.map((script) => './' + script + '?v=' + moduleVersion)];
     asset = asset.toString('utf8').replace('const ASSETS = [];', 'const ASSETS = ' + JSON.stringify(offlineAssets) + ';');
   }
   await writeFile(new URL(name, staging), asset);

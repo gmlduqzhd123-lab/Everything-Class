@@ -1,182 +1,123 @@
-/* 📲 엽쌤 앱 설치 도우미 (ys-install.js)
- * - 앱으로 열린 상태가 아니면 언제나 <html class="can-install"> 를 붙여 설치 버튼이 보이게 한다.
- * - `.install-btn button` 또는 [data-ys-install] 를 누르면 (앱으로 열린 상태면 [data-ys-install]은 자동으로 숨김)
- *   크롬·엣지·삼성 인터넷: 설치 창을 바로 띄우고,
- *   그 밖(아이폰·카카오톡·PC 사파리 등): 기기에 맞는 설치 방법을 안내한다.
- * - 다른 코드에서는 window.YSInstall.open() 으로 같은 동작을 부를 수 있다.
- */
-(function () {
-    if (window.YSInstall) return;
-    var root = document.documentElement;
-    var deferred = null;
-    var ua = navigator.userAgent;
-    var isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    var isAndroid = /android/i.test(ua);
-    var isKakao = /KAKAOTALK/i.test(ua);
-    var isInApp = isKakao || /NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|; wv\)/i.test(ua);
-    var isSamsung = /SamsungBrowser/i.test(ua);
-    var isWhale = /Whale/i.test(ua);
-    var isIOSSafari = isIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|Whale|NAVER|DaumApps/i.test(ua) && !isInApp;
+// 엽쌤 앱 설치 도우미. 브라우저에서 설치 창을 제공하면 안내에서 바로 열 수 있다.
+(() => {
+  if (window.YSInstall) return;
+  const root = document.documentElement;
+  const dialog = document.getElementById('app-install');
+  const platform = document.getElementById('install-platform');
+  const instructions = document.getElementById('install-steps');
+  const external = document.getElementById('install-external');
+  const confirm = document.getElementById('confirm-install');
+  const feedback = document.getElementById('install-feedback');
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isKakao = /KAKAOTALK/i.test(ua);
+  const isInApp = isKakao || /NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|; wv\)/i.test(ua);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg|Whale|NAVER|DaumApps/i.test(ua);
+  const standalone = matchMedia('(display-mode: standalone)');
+  let pendingPrompt;
+  let installedHere = false;
+  let prompting = false;
 
-    function installed() {
-        return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const installed = () => installedHere || standalone.matches || navigator.standalone === true;
+  const steps = (...items) => '<ol>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ol>';
+
+  function guide() {
+    if (isInApp) {
+      const browser = isIOS ? 'Safari' : '브라우저';
+      return [isKakao ? '카카오톡에서 열었을 때' : '다른 앱 안에서 열었을 때', steps(
+        '앱 화면의 <strong>⋮ 또는 ⋯ 메뉴</strong>를 누르세요.',
+        '<strong>' + browser + '로 열기</strong> 또는 <strong>다른 브라우저로 열기</strong>를 선택하세요.',
+        '브라우저에서 <strong>앱 설치</strong>를 다시 누르세요.'
+      )];
     }
-    function refresh() { root.classList.toggle('can-install', !installed()); }
-    refresh();
-
-    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; refresh(); });
-    window.addEventListener('appinstalled', function () {
-        deferred = null;
-        root.classList.remove('can-install');
-        close();
-        toast('설치 완료! 홈 화면에서 바로 열 수 있어요 🎉');
-    });
-
-    var css = 'html:not(.can-install) [data-ys-install]{display:none!important}' +
-        '.ysi-back{position:fixed;inset:0;z-index:2147483100;background:rgba(15,23,42,.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;padding:16px;box-sizing:border-box;animation:ysi-fade .18s ease}' +
-        '@media (min-width:640px){.ysi-back{align-items:center}}' +
-        '.ysi-card{box-sizing:border-box;width:min(100%,440px);max-height:100%;overflow:auto;background:#fff;color:#0f172a;border-radius:22px;padding:22px 20px 18px;font-family:inherit;font-size:16px;line-height:1.6;text-align:left;box-shadow:0 24px 64px rgba(0,0,0,.35);animation:ysi-up .22s cubic-bezier(.2,.8,.2,1)}' +
-        '.ysi-card *{box-sizing:border-box}' +
-        '.ysi-head{display:flex;align-items:center;gap:12px;margin:0 0 10px}' +
-        '.ysi-icon{width:48px;height:48px;border-radius:12px;flex:none;object-fit:cover;background:#f1f5f9}' +
-        '.ysi-title{margin:0;font-size:20px;font-weight:800;line-height:1.3;color:#0f172a}' +
-        '.ysi-sub{margin:2px 0 0;font-size:14px;color:#64748b}' +
-        '.ysi-card ol{margin:10px 0 6px;padding:0 0 0 22px;list-style:decimal outside}' +
-        '.ysi-card li{display:list-item;margin:6px 0}' +
-        '.ysi-card p{font-size:16px;line-height:1.6;color:#334155}' +
-        '.ysi-card b{color:#0f172a}' +
-        '.ysi-note{margin:8px 0 0;padding:10px 12px;border-radius:12px;background:#f1f5f9;color:#475569;font-size:14px}' +
-        '.ysi-btn{display:block;width:100%;margin:12px 0 0;padding:13px 14px;border:0;border-radius:14px;font:inherit;font-weight:800;font-size:16px;cursor:pointer;text-align:center;text-decoration:none}' +
-        '.ysi-primary{background:#2563eb;color:#fff}' +
-        '.ysi-ghost{background:#e2e8f0;color:#0f172a}' +
-        '.ysi-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483200;background:#0f172a;color:#fff;padding:12px 18px;border-radius:999px;font:inherit;font-weight:700;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:calc(100vw - 32px);text-align:center}' +
-        '@keyframes ysi-fade{from{opacity:0}}@keyframes ysi-up{from{transform:translateY(16px);opacity:0}}';
-
-    function injectCss() {
-        if (document.getElementById('ysi-style') || !document.head) return;
-        var s = document.createElement('style');
-        s.id = 'ysi-style';
-        s.textContent = css;
-        document.head.appendChild(s);
+    if (isIOS) {
+      return ['iPhone · iPad', steps(
+        isSafari ? 'Safari의 <strong>공유</strong> 버튼을 누르세요. 버튼이 보이지 않으면 페이지 메뉴에서 <strong>공유</strong>를 선택하세요.'
+          : '이 페이지를 <strong>Safari</strong>로 열고 <strong>공유</strong>를 누르세요.',
+        '<strong>홈 화면에 추가</strong>를 선택하세요.',
+        '<strong>웹 앱으로 열기</strong> 옵션이 보이면 켠 뒤 <strong>추가</strong>를 누르세요.'
+      )];
     }
-
-    function appName() {
-        var m = document.querySelector('meta[name="apple-mobile-web-app-title"]') || document.querySelector('meta[name="application-name"]');
-        return (m && m.content) || document.title.split(/[|·—-]/)[0].trim() || '이 앱';
+    if (/Android/i.test(ua)) {
+      const menu = /SamsungBrowser/i.test(ua) ? '삼성 인터넷의 <strong>≡ 메뉴</strong>' : '브라우저 오른쪽 위의 <strong>⋮ 메뉴</strong>';
+      return ['Android', steps(
+        menu + '를 누르세요.',
+        '<strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>를 선택하세요.',
+        '확인 창에서 <strong>설치</strong> 또는 <strong>추가</strong>를 누르세요.'
+      )];
     }
-    function appIcon() {
-        var l = document.querySelector('link[rel="apple-touch-icon"]') || document.querySelector('link[rel="icon"][sizes]') || document.querySelector('link[rel="icon"]');
-        return l ? l.href : '';
+    if (isSafari) return ['Mac · Safari', steps('<strong>파일 → Dock에 추가</strong>를 선택하세요.', '이름을 확인하고 <strong>추가</strong>를 누르세요.')];
+    if (/Edg\//i.test(ua)) return ['컴퓨터 · Edge', steps('주소창의 <strong>설치 아이콘</strong>을 누르세요.',
+      '메뉴에서 찾으려면 <strong>⋯ → 기타 도구 → 앱 → 이 사이트를 앱으로 설치</strong>를 선택하세요.')];
+    if (/Whale/i.test(ua)) return ['컴퓨터 · 웨일', steps('오른쪽 위 <strong>⋯ 메뉴</strong>를 누르세요.',
+      '<strong>앱 설치</strong> 또는 <strong>바로가기 만들기</strong>를 선택하세요.')];
+    if (/Firefox/i.test(ua)) return ['컴퓨터 · Firefox',
+      '<p>Windows의 지원 버전에서는 주소창의 <strong>웹 앱 아이콘</strong>을 누르세요. 아이콘이 보이지 않으면 Chrome이나 Edge에서 열어 주세요.</p>'];
+    return ['컴퓨터', steps(
+      '주소창에 <strong>설치 아이콘</strong>이 보이면 누르세요.',
+      'Chrome 메뉴에서 찾으려면 <strong>⋮ → 전송, 저장, 공유 → 페이지를 앱으로 설치</strong>를 선택하세요.'
+    )];
+  }
+
+  function sync() {
+    root.classList.toggle('can-install', !installed());
+    confirm.hidden = !pendingPrompt && !prompting;
+    confirm.disabled = prompting;
+  }
+
+  function open() {
+    if (installed() || dialog.open) return;
+    const [label, body] = guide();
+    platform.textContent = label;
+    instructions.innerHTML = body;
+    if (isKakao) {
+      const url = new URL(location.href);
+      url.hash = '';
+      external.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url.href);
+      external.textContent = (isIOS ? 'Safari' : '브라우저') + '로 열기 ↗';
+      external.hidden = false;
     }
+    feedback.textContent = '';
+    sync();
+    dialog.showModal();
+  }
 
-    function guide() {
-        var here = location.href.split('#')[0];
-        if (isKakao) {
-            return '<p style="margin:0">카카오톡 안에서 연 화면에서는 앱을 설치할 수 없어요. 아래 버튼으로 ' + (isIOS ? 'Safari' : '인터넷 브라우저') + '에서 다시 열어 주세요.</p>' +
-                '<a class="ysi-btn ysi-primary" href="kakaotalk://web/openExternal?url=' + encodeURIComponent(here) + '">' + (isIOS ? 'Safari로 열기' : '브라우저로 열기') + '</a>' +
-                '<p class="ysi-note">버튼이 안 되면 카카오톡 화면의 <b>⋮ 메뉴</b>에서 <b>' + (isIOS ? 'Safari로 열기' : '다른 브라우저로 열기') + '</b>를 누른 뒤, 열린 화면에서 <b>📲 앱 설치</b>를 다시 눌러 주세요.</p>';
-        }
-        if (isInApp) {
-            return '<p style="margin:0">이 앱(인앱 브라우저) 안에서는 설치할 수 없어요.</p><ol>' +
-                '<li>화면의 <b>⋮ 또는 ⋯ 메뉴</b>를 누르세요.</li>' +
-                '<li><b>' + (isIOS ? 'Safari로 열기' : '다른 브라우저로 열기') + '</b>를 누르세요.</li>' +
-                '<li>열린 화면에서 <b>📲 앱 설치</b>를 다시 눌러 주세요.</li></ol>';
-        }
-        if (isIOS) {
-            if (!isIOSSafari) {
-                return '<p style="margin:0">아이폰·아이패드는 <b>Safari</b>에서 설치하는 것이 가장 확실해요.</p><ol>' +
-                    '<li>이 주소를 <b>Safari</b>에서 열어 주세요.</li>' +
-                    '<li>아래쪽 <b>공유 버튼 (□↑)</b>을 누르세요.</li>' +
-                    '<li><b>홈 화면에 추가</b> → 오른쪽 위 <b>추가</b>를 누르세요.</li></ol>';
-            }
-            return '<ol>' +
-                '<li>Safari 아래쪽(아이패드는 위쪽) <b>공유 버튼 (□↑)</b>을 누르세요.</li>' +
-                '<li>목록을 내려 <b>홈 화면에 추가</b>를 누르세요.</li>' +
-                '<li>오른쪽 위 <b>추가</b>를 누르면 홈 화면에 아이콘이 생겨요.</li></ol>';
-        }
-        if (isAndroid) {
-            return '<ol>' +
-                '<li>브라우저 ' + (isSamsung ? '아래쪽 <b>≡ 메뉴</b>' : '오른쪽 위 <b>⋮ 메뉴</b>') + '를 누르세요.</li>' +
-                '<li><b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.</li>' +
-                '<li><b>설치(추가)</b>를 누르면 홈 화면에 아이콘이 생겨요.</li></ol>' +
-                '<p class="ysi-note">메뉴에 설치 항목이 없으면 <b>크롬</b>이나 <b>삼성 인터넷</b>으로 열어 주세요.</p>';
-        }
-        if (isWhale) {
-            return '<ol><li>오른쪽 위 <b>⋯ 메뉴</b>를 누르세요.</li><li><b>앱 설치</b>(또는 <b>바로가기 만들기</b>)를 누르세요.</li></ol>';
-        }
-        if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) {
-            return '<ol><li>Safari 메뉴 막대의 <b>파일</b> 메뉴(또는 공유 버튼)를 누르세요.</li><li><b>Dock에 추가</b>를 누르세요.</li></ol>';
-        }
-        if (/Firefox/i.test(ua)) {
-            return '<p style="margin:0">파이어폭스는 앱 설치를 지원하지 않아요. <b>크롬</b>이나 <b>엣지</b>로 이 주소를 열고 다시 눌러 주세요.</p>';
-        }
-        return '<ol>' +
-            '<li>주소창 오른쪽의 <b>설치 아이콘 (⊕ 또는 🖥️)</b>을 누르세요.</li>' +
-            '<li>안 보이면 오른쪽 위 <b>⋮ 메뉴 → 앱 설치</b>(엣지는 <b>⋯ → 앱 → 이 사이트를 앱으로 설치</b>)를 누르세요.</li></ol>' +
-            '<p class="ysi-note">이미 설치했다면 바탕화면이나 시작 메뉴에서 열 수 있어요.</p>';
+  addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    pendingPrompt = event;
+    sync();
+  });
+  addEventListener('appinstalled', () => {
+    const wasOpen = dialog.open;
+    installedHere = true;
+    pendingPrompt = undefined;
+    if (wasOpen) dialog.close();
+    sync();
+    if (wasOpen) document.querySelector('.brand')?.focus({ preventScroll: true });
+  });
+  standalone.addEventListener('change', sync);
+  confirm.addEventListener('click', async () => {
+    if (!pendingPrompt || prompting) return;
+    const current = pendingPrompt;
+    pendingPrompt = undefined;
+    prompting = true;
+    sync();
+    try {
+      const choice = (await current.prompt()) ?? (await current.userChoice);
+      if (choice?.outcome === 'dismissed') feedback.textContent = '설치를 취소했습니다. 안내에 따라 다시 시도할 수 있어요.';
+    } catch {
+      feedback.textContent = '설치 창을 열 수 없습니다. 이 화면의 안내를 따라 주세요.';
+    } finally {
+      prompting = false;
+      sync();
+      if (dialog.open && confirm.hidden) dialog.querySelector('.detail-top button').focus({ preventScroll: true });
     }
-
-    var back = null, lastFocus = null;
-    function close() {
-        if (!back) return;
-        back.remove();
-        back = null;
-        document.removeEventListener('keydown', onKey, true);
-        if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus();
-    }
-    function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
-
-    function showGuide() {
-        injectCss();
-        close();
-        lastFocus = document.activeElement;
-        var icon = appIcon();
-        back = document.createElement('div');
-        back.className = 'ysi-back';
-        back.innerHTML = '<div class="ysi-card" role="dialog" aria-modal="true" aria-labelledby="ysi-title">' +
-            '<div class="ysi-head">' + (icon ? '<img class="ysi-icon" alt="" src="' + icon + '">' : '') +
-            '<div><h2 class="ysi-title" id="ysi-title">📲 앱으로 설치하기</h2><p class="ysi-sub"></p></div></div>' +
-            guide() +
-            '<button type="button" class="ysi-btn ysi-ghost" data-ysi-close>닫기</button></div>';
-        back.querySelector('.ysi-sub').textContent = appName() + ' · 홈 화면에서 바로 열려요';
-        back.addEventListener('click', function (e) {
-            if (e.target === back || (e.target.closest && e.target.closest('[data-ysi-close]'))) close();
-        });
-        document.body.appendChild(back);
-        document.addEventListener('keydown', onKey, true);
-        back.querySelector('[data-ysi-close]').focus();
-    }
-
-    var toastTimer;
-    function toast(msg) {
-        if (!document.body) return;
-        injectCss();
-        var t = document.getElementById('ysi-toast');
-        if (!t) { t = document.createElement('div'); t.id = 'ysi-toast'; t.className = 'ysi-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-        t.textContent = msg;
-        t.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { t.hidden = true; }, 3000);
-    }
-
-    function open() {
-        if (deferred) {
-            var ev = deferred;
-            deferred = null;
-            ev.prompt();
-            ev.userChoice.then(function (c) { if (c && c.outcome !== 'accepted') deferred = null; }, function () {});
-            return;
-        }
-        showGuide();
-    }
-
-    document.addEventListener('click', function (e) {
-        var btn = e.target.closest && e.target.closest('.install-btn button, [data-ys-install]');
-        if (!btn) return;
-        e.preventDefault();
-        open();
-    });
-
-    injectCss();
-    window.YSInstall = { open: open, canPrompt: function () { return !!deferred; }, installed: installed };
+  });
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('.install-btn button, [data-ys-install]')) return;
+    event.preventDefault();
+    open();
+  });
+  sync();
+  window.YSInstall = { open, canPrompt: () => Boolean(pendingPrompt), installed };
 })();

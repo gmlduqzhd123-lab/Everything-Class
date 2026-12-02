@@ -20,7 +20,6 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="수업 대백과">
   <link rel="stylesheet" href="./style.css">
-  <!-- 📲 앱 설치 · 📱 QR (엽쌤의 다른 앱과 같은 도우미) -->
   <script src="./ys-install.js" defer></script>
   <script src="./ys-qr.js" defer></script>
   <script type="module" src="./app.js"></script>
@@ -31,9 +30,9 @@
     <div class="wrap header-inner">
       <a class="brand" href="./" aria-label="초등 수업 대백과 홈"><span class="brand-icon" aria-hidden="true"><i></i></span>초등 수업 대백과</a>
       <div class="header-actions">
-        <button class="quiet ys-chip" type="button" data-ys-install>📲 <span class="ys-wide">앱&nbsp;</span>설치</button>
-        <button class="quiet ys-chip" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
-        <button class="quiet share-site" type="button" aria-label="사이트 공유"><span aria-hidden="true">↗</span> 사이트 공유</button>
+        <button class="quiet" type="button" data-ys-install aria-label="앱 설치" aria-haspopup="dialog" aria-controls="app-install"><span class="ys-wide">앱</span>설치</button>
+        <button class="quiet" type="button" data-qr aria-label="QR 코드로 접속" aria-haspopup="dialog" aria-controls="site-qr">QR</button>
+        <button class="quiet share-site" type="button" aria-label="사이트 공유" aria-haspopup="dialog" aria-controls="site-share"><span class="ys-wide">사이트</span>공유</button>
       </div>
     </div>
   </header>
@@ -138,6 +137,41 @@
     </section>
   </main>
   <footer class="footer"><div class="wrap"><strong>초등 수업 대백과</strong><p>영상은 각 YouTube 채널에서 제공하며, 재생을 누르면 YouTube 플레이어가 로드됩니다.</p><p class="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a> · <button type="button" class="text-button" id="show-status">목록 갱신 상태</button></p><p><a href="https://unsplash.com/photos/sunlight-streams-into-an-empty-classroom-with-desks-RTFX0TQHXko">교실 사진 · Jun Ren / Unsplash</a></p></div></footer>
+  <dialog id="app-install" class="studio-dialog utility-dialog" aria-labelledby="app-install-title">
+    <div class="detail-content">
+      <div class="detail-top"><h2 id="app-install-title">앱 설치 안내</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
+      <p class="detail-meta">설치하면 초등 수업 대백과를 홈 화면이나 바탕화면에서 바로 열 수 있어요.</p>
+      <div class="utility-panel install-guide">
+        <h3 id="install-platform"></h3>
+        <div id="install-steps"></div>
+        <a id="install-external" class="quiet" hidden>브라우저로 열기 ↗</a>
+      </div>
+      <div class="utility-actions"><button type="button" id="confirm-install" class="primary" hidden>앱 설치하기</button></div>
+      <p class="utility-status" id="install-feedback" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="site-qr" class="studio-dialog utility-dialog" aria-labelledby="site-qr-title">
+    <div class="detail-content">
+      <div class="detail-top"><h2 id="site-qr-title">QR 코드로 접속</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
+      <p class="detail-meta">다른 휴대폰이나 태블릿의 카메라로 QR 코드를 비춰 사이트를 열어 보세요.</p>
+      <img class="utility-qr" src="./qr.svg" width="420" height="420" alt="초등 수업 대백과 홈 주소 QR 코드">
+      <label class="utility-address">사이트 주소<textarea readonly rows="2" spellcheck="false" data-home-address></textarea></label>
+      <div class="utility-actions"><button type="button" class="primary" data-copy-home>주소 복사</button></div>
+      <p class="utility-status" role="status" data-copy-status></p>
+    </div>
+  </dialog>
+  <dialog id="site-share" class="studio-dialog utility-dialog" aria-labelledby="site-share-title">
+    <div class="detail-content">
+      <div class="detail-top"><h2 id="site-share-title">사이트 공유</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
+      <p class="detail-meta">초등 수업 대백과의 홈 주소를 복사해 동료에게 보낼 수 있어요.</p>
+      <label class="utility-address">사이트 주소<textarea readonly rows="2" spellcheck="false" data-home-address></textarea></label>
+      <div class="utility-actions">
+        <button type="button" class="primary" data-copy-home>주소 복사</button>
+        <button type="button" id="share-native" class="quiet" hidden>다른 앱으로 공유</button>
+      </div>
+      <p class="utility-status" role="status" data-copy-status></p>
+    </div>
+  </dialog>
   <dialog id="catalog-status" class="studio-dialog" aria-labelledby="status-title"><div class="detail-content">
     <div class="detail-top"><h2 id="status-title">목록 갱신 상태</h2><form method="dialog"><button class="quiet">닫기</button></form></div>
     <div class="status-overview">

@@ -1751,11 +1751,13 @@ function showToast(message, followup) {
 }
 
 async function copyLink(url, container) {
+  const status = container.querySelector('[data-copy-status]');
   try {
     await navigator.clipboard.writeText(String(url));
-    showToast('링크를 복사했습니다.');
+    if (status) status.textContent = '주소를 복사했습니다.';
+    else showToast('링크를 복사했습니다.');
   } catch {
-    let field = container.querySelector('.manual-link');
+    let field = container.querySelector('[data-home-address],.manual-link');
     if (!field) {
       field = element('input', '', 'manual-link');
       field.readOnly = true;
@@ -1765,6 +1767,7 @@ async function copyLink(url, container) {
     field.value = String(url);
     field.focus();
     field.select();
+    if (status) status.textContent = '주소를 선택했습니다. 복사 메뉴를 사용해 주세요.';
   }
 }
 
@@ -2274,7 +2277,44 @@ $('#more').addEventListener('click', () => {
   renderList();
   results.children[firstNew]?.querySelector('.card-title')?.focus();
 });
-$('.share-site').addEventListener('click', () => copyLink(pageUrl(), $('.hero')));
+const homeShare = {
+  title: document.documentElement.dataset.qrName || document.title,
+  url: document.documentElement.dataset.qrUrl || pageUrl().href,
+};
+for (const field of document.querySelectorAll('[data-home-address]')) field.value = homeShare.url;
+for (const control of document.querySelectorAll('[data-copy-home]')) {
+  control.addEventListener('click', () => copyLink(homeShare.url, control.closest('dialog')));
+}
+for (const dialog of document.querySelectorAll('.utility-dialog')) {
+  dialog.addEventListener('click', (event) => {
+    if (event.target !== dialog) return;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
+  });
+}
+const siteShare = $('#site-share');
+const shareStatus = siteShare.querySelector('[data-copy-status]');
+$('.share-site').addEventListener('click', () => {
+  if (siteShare.open) return;
+  shareStatus.textContent = '';
+  siteShare.showModal();
+});
+const nativeShare = $('#share-native');
+nativeShare.hidden = typeof navigator.share !== 'function'
+  || (typeof navigator.canShare === 'function' && !navigator.canShare(homeShare));
+nativeShare.addEventListener('click', async () => {
+  nativeShare.disabled = true;
+  shareStatus.textContent = '';
+  try {
+    await navigator.share(homeShare);
+  } catch (error) {
+    if (error?.name !== 'AbortError') shareStatus.textContent = '공유 메뉴를 열 수 없습니다. 주소를 복사해 공유해 주세요.';
+  } finally {
+    nativeShare.disabled = false;
+    if (siteShare.open) nativeShare.focus({ preventScroll: true });
+  }
+});
+addEventListener('appinstalled', () => showToast('앱을 설치했습니다. 기기에서 바로 열 수 있어요.'));
 $('#share-list').addEventListener('click', () => copyLink(listUrl(), $('#list-actions')));
 $('#show-status').addEventListener('click', () => {
   $('#catalog-status').showModal();

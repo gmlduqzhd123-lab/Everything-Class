@@ -21,7 +21,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .quiet:hover{border-color:#9f91dc;color:var(--violet)}
 .header .quiet{background:#ffffff0a;border-color:var(--studio-line);color:#fff8f0}
 .header .quiet:hover{background:#ffffff16;border-color:var(--studio-accent);color:var(--studio-accent)}
-.share-site span{font-size:16px}
 .hero{margin-top:20px;overflow:hidden;background:var(--studio);color:#fff8f0;border-radius:17px}
 .studio-banner{position:relative;isolation:isolate;display:grid;justify-items:start;align-content:center;padding:28px clamp(20px,4vw,46px) 22px}
 .studio-banner::before{
@@ -216,6 +215,33 @@ body:has(dialog[open]){overflow:hidden}
 .studio-dialog .quiet{min-width:44px;white-space:normal;overflow-wrap:anywhere}
 :is(.studio-dialog,.collection-panel) .primary{min-height:44px;background:var(--studio);color:#fff8f0}
 :is(.studio-dialog,.collection-panel) .primary:hover{background:#31424b}
+.studio-dialog.utility-dialog{width:min(480px,calc(100% - 18px))}
+.utility-dialog .detail-meta{word-break:keep-all}
+.utility-panel{
+  margin-top:12px;padding:11px 13px;border-radius:9px;border:1px solid var(--catalog-border);
+  background:var(--catalog-panel);word-break:keep-all;overflow-wrap:anywhere
+}
+.install-guide h3{font-size:15px;color:var(--catalog-brown);margin-bottom:4px}
+.install-guide ol{margin:0;padding-inline-start:22px}
+.install-guide li+li{margin-top:6px}
+.install-guide li::marker{color:var(--catalog-brown);font-weight:750}
+.install-guide p,.install-guide li{font-size:14px;line-height:1.6}
+#install-external{margin-top:9px}
+.utility-qr{
+  display:block;width:min(100%,380px,56dvh);height:auto;margin:14px auto;padding:9px;
+  border:1px solid var(--catalog-border);border-radius:10px;background:#fff
+}
+.utility-address{display:grid;gap:4px;margin-top:12px;color:var(--catalog-muted);font-size:12px;font-weight:700}
+.utility-dialog .utility-address textarea{
+  font-family:ui-monospace,Consolas,monospace;font-size:14px;font-weight:500;line-height:1.45;
+  resize:none;overflow-wrap:anywhere
+}
+.utility-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.utility-actions:has(> [hidden]:only-child){display:none}
+.utility-actions button{flex:1 1 auto;min-width:0;white-space:normal}
+.utility-actions button:disabled{opacity:.65;cursor:default}
+.utility-status{margin-top:6px;color:var(--catalog-brown);font-size:13px;overflow-wrap:anywhere}
+.utility-status:empty{margin-top:0}
 .player-stage{width:100%;min-width:0;aspect-ratio:16/9;min-height:200px;background:var(--studio);border-radius:10px;overflow:hidden;position:relative;display:grid;place-items:center;margin-top:15px;color:#fff}
 .player-stage iframe,.player-poster{position:absolute;inset:0;width:100%;height:100%;border:0}
 .player-poster{cursor:pointer;padding:0;background:var(--studio)}
@@ -436,6 +462,7 @@ body:has(dialog[open]){overflow:hidden}
   .studio-dialog .detail-top h2{font-size:18px}
   .studio-dialog .detail-top .quiet{padding-inline:8px}
   .studio-dialog .detail-meta{font-size:13px}
+  .utility-dialog .utility-address textarea{font-size:16px}
   #detail:not(.classroom-mode) .detail-actions>.primary{flex-basis:100%}
   #detail .detail-actions .quiet{padding-inline:8px}
   .studio-dialog .lesson-bundle-form .primary{justify-self:stretch}
@@ -452,9 +479,13 @@ body:has(dialog[open]){overflow:hidden}
   .studio-dialog:not(.classroom-mode) .detail-top{position:sticky;top:0;z-index:4}
 }
 @media(max-width:387px){.grades{grid-template-columns:repeat(4,minmax(44px,1fr))}}
+@media(max-width:360px){.utility-dialog .utility-address textarea{min-height:84px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 /* 엽쌤 앱 공통: 📲 앱 설치 · 📱 QR, 하단 문구 */
-.header-actions{display:flex;align-items:center;gap:6px}.ys-chip{white-space:nowrap;gap:3px}.ys-credit a{color:inherit;text-decoration:underline}
-@media(max-width:560px){.ys-wide{display:none}.header-actions .quiet{padding:6px 10px}.share-site{font-size:0;gap:0}.share-site span{font-size:16px}.brand{white-space:nowrap}}
+.header-actions{display:flex;align-items:center;gap:6px}
+.header-actions .quiet{min-width:44px;min-height:44px;gap:4px;white-space:nowrap}
+html:not(.can-install) [data-ys-install]{display:none}
+.ys-credit a{color:inherit;text-decoration:underline}
+@media(max-width:560px){.ys-wide{display:none}.header-actions .quiet{padding:6px 10px}.brand{white-space:nowrap}}
 @media(max-width:400px){.brand{font-size:15px;gap:6px}.header-actions{gap:4px}.header-actions .quiet{padding:6px 7px}}
 @media(max-width:350px){.brand{font-size:14px}.brand-icon{width:23px;height:23px}.header-actions .quiet{padding-inline:5px}.select-field select{padding-inline:5px;font-size:12px}}

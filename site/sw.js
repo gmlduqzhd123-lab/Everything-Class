@@ -1,7 +1,7 @@
 const CACHE_PREFIX = 'everything-class-v';
 const CACHE = CACHE_PREFIX + '2';
 const ASSETS = [];
-const CORE = ['./', './index.html', './manifest.webmanifest', './ys-install.js', './ys-qr.js', './qr.svg',
+const CORE = ['./', './index.html', './manifest.webmanifest', './qr.svg',
   './icons/icon-192.png', ...ASSETS];
 const scope = new URL(self.registration.scope);
 

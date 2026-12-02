@@ -21,6 +21,9 @@ const types = {
   'qr.svg': 'image/svg+xml',
   'classroom-studio.webp': 'image/webp',
   'icons/icon-192.png': 'image/png',
+  'icons/icon-512.png': 'image/png',
+  'icons/icon-maskable-512.png': 'image/png',
+  'icons/apple-touch-icon.png': 'image/png',
   'icons/favicon-32.png': 'image/png',
   'revision.txt': 'text/plain; charset=utf-8',
 };
